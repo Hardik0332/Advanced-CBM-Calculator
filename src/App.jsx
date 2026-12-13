@@ -116,6 +116,8 @@ function App() {
     loading,
     updateLoading,
     setItemLoading,
+    costs,
+    setCosts,
     handleEditItem,
     handleDuplicateItem,
     clearShipment,
@@ -222,6 +224,8 @@ function App() {
             loading={loading}
             updateLoading={updateLoading}
             setItemLoading={setItemLoading}
+            costs={costs}
+            setCosts={setCosts}
             handleEditItem={handleEditItem}
             handleDuplicateItem={handleDuplicateItem}
             clearShipment={clearShipment}

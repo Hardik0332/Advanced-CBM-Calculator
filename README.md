@@ -62,6 +62,15 @@
 - Any container, or a custom truck by its inside length, width and height
 - Save the picture as PNG. Sizes are taken as exact, so leave a little spare for bulging cartons
 
+### 💰 Cost Comparison
+- Compare **full container, shared container (LCL), air and courier** side by side, from **your own quoted rates**
+- **Shipping cost per piece** for each product, shared out by volume or weight
+- Containers are counted by placing the cartons, not by dividing the volume
+- Suggests mixing two container sizes when that is cheaper
+- Shows the size at which a full container starts to beat LCL
+- Minimum charges, fuel surcharge, other charges and transit days
+- Rates are saved with the shipment, and can be copied from your last one. No rates are built in
+
 ### 📋 Product Directory
 - Save, search, edit, and delete products
 - Import from **CSV or Excel** with a guided 3-step wizard, into the directory or straight into a shipment
@@ -174,6 +183,7 @@ src/
 │   ├── backup.js                 # Backup and restore
 │   ├── packing.js                # Places cartons in a container or on a pallet
 │   ├── loadPlan.js               # Loading plan: pallets, containers, steps, spare room
+│   ├── costCompare.js            # What each way of shipping costs, from the user's rates
 │   ├── share.js                  # Share sheet, .eml and mailto
 │   └── export/                   # Excel, CSV and the PDF documents
 ├── hooks/                        # State
@@ -185,7 +195,7 @@ src/
 │   └── useTheme.js
 └── components/
     ├── calculator/  shipment/  directory/   # The three panels
-    ├── modals/                              # Import, export, email, profile, backup, shortcuts
+    ├── modals/                              # Import, export, email, costs, profile, backup, shortcuts
     ├── load/                                # 3D loading view (three.js, loaded on demand)
     ├── layout/  icons/
     └── ui/                                  # Modal shell, toasts, crash screen, updates

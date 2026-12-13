@@ -567,6 +567,20 @@ imported on demand, so it stays out of the first load.
 
 ---
 
+## Phase 8 — Cost comparison
+
+**Implementation note.** Done. `utils/costCompare.js` does the sums, `CostCompareModal` shows them.
+
+- **No built-in rates, on purpose.** They change weekly and differ by route and account.
+- Rates are saved per shipment, since a quote belongs to a route; the last set used is offered on
+  any shipment without one. Everything is in one currency: there is no exchange rate to go stale.
+- `measureForCosts` packs the cartons and is slow; `compareCosts` is cheap and runs on every key press.
+- A divisor typed over a rule applies only to the mode it was typed for, and a typed payload only to
+  that container size.
+- Not modelled: air rate breaks (45, 100, 300 kg…). The user enters the rate for the weight shown.
+
+---
+
 ## Verification
 
 **Automated** — `npm test`. Existing 64 assertions across

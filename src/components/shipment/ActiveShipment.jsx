@@ -29,6 +29,8 @@ import FreightWorkings from './FreightWorkings';
 import ShipmentRulesPanel from './ShipmentRulesPanel';
 import ShipmentDetailsPanel from './ShipmentDetailsPanel';
 import LoadPlanModal from '../load/LoadPlanModal';
+import CostCompareModal from '../modals/CostCompareModal';
+import { EMPTY_COSTS, hasRates } from '../../utils/costCompare';
 import { DEFAULT_LOADING, buildLoadPlan } from '../../utils/loadPlan';
 import ExportModal from '../modals/ExportModal';
 import EmailShareModal from '../modals/EmailShareModal';
@@ -123,6 +125,8 @@ const ActiveShipment = memo(({
   loading = DEFAULT_LOADING,
   updateLoading,
   setItemLoading,
+  costs = EMPTY_COSTS,
+  setCosts,
   handleEditItem,
   handleDuplicateItem,
   clearShipment,
@@ -178,6 +182,7 @@ const ActiveShipment = memo(({
   const payloadCapKg = containerPlan?.payloadCapKg || cont?.maxPayloadKg || 0;
   const overWeight = payloadCapKg ? totals.grossWeight - payloadCapKg : 0;
   const [loadOpen, setLoadOpen] = useState(false);
+  const [costsOpen, setCostsOpen] = useState(false);
   /* The real answer beside the volume estimate: every carton placed, in a container this
      size. Deferred so it never holds up typing, kept short, and skipped for the rare
      shipment long enough to be noticed. */
@@ -185,7 +190,7 @@ const ActiveShipment = memo(({
   const realFit = useMemo(() => {
     if (laterItems.length === 0 || laterItems.length > 150) return null;
     const plan = buildLoadPlan({
-      items: laterItems, container: laterContainer, payloadKg: payloadCapKg, loading, budgetMs: 60,
+      items: laterItems, container: laterContainer, payloadKg: payloadCapKg, loading, budgetMs: 60, countRoom: false,
     });
     if (!plan || plan.containers.length === 0) return null;
     const sum = (list) => list.reduce((n, l) => n + l.qty, 0);
@@ -815,6 +820,18 @@ const ActiveShipment = memo(({
                 </span>
               </p>
 
+              <button
+                id="cost-compare-btn"
+                type="button"
+                onClick={() => setCostsOpen(true)}
+                className="w-full mt-3 flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left bg-accent-50 dark:bg-accent-900/30 border border-accent-200 dark:border-accent-800 hover:border-accent-400 dark:hover:border-accent-600"
+              >
+                <span className="text-xs font-bold text-accent-700 dark:text-accent-300">Compare shipping costs</span>
+                <span className="text-[11px] font-semibold text-right text-surface-600 dark:text-surface-300">
+                  {hasRates(costs) ? 'See the cheapest way' : 'Enter your rates'}
+                </span>
+              </button>
+
               <FreightWorkings workings={freight.workings} notes={freight.notes} />
 
               {/* Trade metadata for the documents. Last in the column and collapsed
@@ -846,6 +863,27 @@ const ActiveShipment = memo(({
         updateLoading={updateLoading}
         setItemLoading={setItemLoading}
         poNumber={poNumber}
+      />
+
+      <CostCompareModal
+        isOpen={costsOpen}
+        onClose={() => setCostsOpen(false)}
+        shipment={shipment}
+        totals={totals}
+        rules={{
+          freightMode, containerType, customContainer,
+          country: destinationCountry, carrier: carrierProfile, overrides: ruleOverrides,
+        }}
+        loading={loading}
+        costs={costs}
+        setCosts={setCosts}
+        defaultCurrency={trade?.currency || company?.defaultCurrency || 'USD'}
+        otherShipments={(shipments || []).filter((s) => s.id !== activeShipmentId)}
+        poNumber={poNumber}
+        onUse={(option) => {
+          setFreightMode(option.mode);
+          if (option.container) setContainerType(option.container);
+        }}
       />
 
       <ExportModal

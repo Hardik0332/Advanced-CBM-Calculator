@@ -113,6 +113,11 @@ describe('ActiveShipment renders the shipment panel', () => {
     expect(html).not.toContain('Load as');
   });
 
+  it('offers the cost comparison', () => {
+    expect(render()).toContain('Compare shipping costs');
+    expect(render()).toContain('Enter your rates');
+  });
+
   it('still renders with no container to load', () => {
     expect(render({ container: 'none', mode: 'ocean_lcl' })).toContain('See how it fits');
   });

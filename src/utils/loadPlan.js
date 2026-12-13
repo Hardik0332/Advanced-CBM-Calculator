@@ -178,9 +178,11 @@ const weightInBack = (blocks, typeOf, length) => {
  * @param {number} [args.payloadKg] - The governing weight limit per container.
  * @param {object} [args.loading] - See `DEFAULT_LOADING`.
  * @param {number} [args.budgetMs]
+ * @param {boolean} [args.countRoom] - Work out how many more would fit. Off where only the
+ *   number of containers matters.
  * @returns {object|null} Null when there is no container size to plan against.
  */
-export const buildLoadPlan = ({ items, container, payloadKg = 0, loading = DEFAULT_LOADING, budgetMs }) => {
+export const buildLoadPlan = ({ items, container, payloadKg = 0, loading = DEFAULT_LOADING, budgetMs, countRoom = true }) => {
   if (!container?.internalCm) return null;
   const bin = { ...container.internalCm, payload: payloadKg, door: container.doorCm };
   const { types, skipped } = cartonTypes(items);
@@ -219,7 +221,7 @@ export const buildLoadPlan = ({ items, container, payloadKg = 0, loading = DEFAU
   }
 
   /* Room left at the end of the last container, in cartons — or whole pallets. */
-  const last = packed.bins.at(-1);
+  const last = countRoom ? packed.bins.at(-1) : null;
   const room = new Map();
   let palletRoom = 0;
   if (last && palletised) {

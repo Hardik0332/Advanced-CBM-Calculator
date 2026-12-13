@@ -245,6 +245,7 @@ export function useShipment() {
     carrierProfile,
     ruleOverrides,
     loading,
+    costs,
     trade,
   } = active.meta;
   const setPoNumber = useCallback(
@@ -315,6 +316,12 @@ export function useShipment() {
         ...m,
         trade: { ...(m.trade || EMPTY_TRADE_META), [field]: value },
       })),
+    [setMeta]
+  );
+
+  /** Change the freight rates: a new set, or a function of the current one. */
+  const setCosts = useCallback(
+    (next) => setMeta((m) => ({ ...m, costs: typeof next === 'function' ? next(m.costs) : next })),
     [setMeta]
   );
 
@@ -903,6 +910,8 @@ export function useShipment() {
     loading,
     updateLoading,
     setItemLoading,
+    costs,
+    setCosts,
     handleEditItem,
     handleDuplicateItem,
     clearShipment,

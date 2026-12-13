@@ -10,6 +10,7 @@ import { isValidContainerType, normalizeFreightMode } from './calculations';
 import { DEFAULT_COUNTRY, isValidCountry } from './countryProfiles';
 import { DEFAULT_CARRIER, isValidCarrier } from './carrierProfiles';
 import { normalizeLoading } from './loadPlan';
+import { normalizeCosts } from './costCompare';
 import { safeNonNegative } from './numbers';
 import { normalizeMeta, wrap } from './schema';
 
@@ -87,6 +88,7 @@ export const metaFromRaw = (raw) => {
     carrierProfile: isValidCarrier(m.carrierProfile) ? m.carrierProfile : DEFAULT_CARRIER,
     ruleOverrides: m.ruleOverrides || {},
     loading: normalizeLoading(m.loading),
+    costs: normalizeCosts(m.costs),
     trade,
   };
 };

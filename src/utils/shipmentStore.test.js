@@ -55,6 +55,15 @@ describe('loading settings', () => {
     expect(again.customContainer).toMatchObject({ lengthCm: 1360, widthCm: 248, heightCm: 270 });
   });
 
+  it('keep freight rates, blank ones still blank', () => {
+    const costs = { currency: 'INR', ocean_fcl: { '40hc': '2500' }, air: { rate: 3.2, fuel: 0 } };
+    const saved = JSON.parse(JSON.stringify(serializeList([rec('a', { meta: metaFromRaw({ costs }) })])));
+    const again = metaFromRaw(migrateShipments(saved).items[0].meta).costs;
+    expect(again).toMatchObject({
+      currency: 'INR', ocean_fcl: { '40hc': 2500, '20ft': '' }, air: { rate: 3.2, fuel: 0, min: '' },
+    });
+  });
+
   it('default to loose cartons for shipments saved before they existed', () => {
     expect(metaFromRaw(null).loading.pallet).toBe('');
   });
