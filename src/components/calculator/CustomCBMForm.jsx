@@ -97,12 +97,11 @@ const CustomCBMForm = memo(({
    * Local wrapper for adding to the product directory.
    */
   const handleAddToDir = useCallback(() => {
-    if (packMode === 'multiple' && multiTotal > 0) {
-      handleAddToDirectory({ packSize: multiTotal });
-    } else {
-      handleAddToDirectory();
-    }
-    if (packMode === 'multiple') {
+    const added =
+      packMode === 'multiple' && multiTotal > 0
+        ? handleAddToDirectory({ packSize: multiTotal })
+        : handleAddToDirectory();
+    if (added && packMode === 'multiple') {
       setInnerPackQty('');
       setMasterPackQty('');
     }

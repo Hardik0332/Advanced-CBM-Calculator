@@ -23,6 +23,7 @@
 import { projectRows, pruneEmptyColumns, PACKING_LIST_COLUMNS, ITEM_BREAKDOWN_COLUMNS } from './rows';
 import { downloadBlob, exportFileName, MIME } from './files';
 import { defaultSheetSelection } from './catalog';
+import { productCBM } from '../shipmentItems';
 
 /**
  * Attempt a workbook enhancement, ignoring failure.
@@ -228,7 +229,7 @@ const directorySheet = (XLSX, products) => {
       Packing: p.packingString ?? '',
       'Net Wt/Unit (kg)': p.netWeightPerUnit ?? '',
       'Gross Wt/Shipper (kg)': p.grossWeightPerShipper ?? '',
-      'CBM/Shipper': p.cbmPerShipper ?? '',
+      'CBM/Shipper': productCBM(p) || '',
     }));
 
   const ws = XLSX.utils.json_to_sheet(rows);

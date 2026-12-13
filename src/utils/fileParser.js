@@ -406,6 +406,19 @@ export const IMPORT_COLORS = [
    ══════════════════════════════════════════════════════════ */
 
 /**
+ * Cartons on a row: the Quantity column when it holds a usable number, otherwise 1.
+ *
+ * @param {object} row
+ * @param {object} mapping
+ * @param {Record<string, string|null>} [locales]
+ */
+export const rowCartons = (row, mapping, locales = {}) => {
+  const col = mapping?.quantity;
+  const n = col ? sanitizeNumeric(row?.[col], { locale: locales[col] ?? null }) : 0;
+  return n > 0 ? clampInt(n, 1) : 1;
+};
+
+/**
  * Build a normalised product object from one raw row + mapping config.
  *
  * @param {object} row - Raw data row.
@@ -413,7 +426,9 @@ export const IMPORT_COLORS = [
  * @param {object} dimConfig - Dimension configuration.
  *   dimConfig.combined / column / delimiter — combined-dimension parsing.
  *   dimConfig.unit — fallback unit when the file has no per-row unit column.
- *   dimConfig.netWeightBasis / grossWeightBasis — 'shipper' (default) or 'unit'.
+ *   dimConfig.netWeightBasis / grossWeightBasis — 'shipper' (default), 'unit', or
+ *     'total' for a value covering every carton on the row.
+ *   dimConfig.cbmBasis — 'shipper' (default) or 'total'.
  *   dimConfig.locales — column header → decimal convention (see detectColumnLocales).
  * @param {number} slotIndex - Index for icon/color cycling.
  * @param {object} [diag] - Optional sink for parse diagnostics.
@@ -478,19 +493,25 @@ export const buildProductFromRow = (row, mapping, dimConfig, slotIndex, diag) =>
   /* ── Pack size, quantity, weights ── */
   const packRaw = num('packSize');
   const packSize = clampInt(packRaw.value, 1) || 1;
-  const qtyRaw = num('quantity');
-  const quantity = qtyRaw.mapped && qtyRaw.value > 0 ? clampInt(qtyRaw.value, 1) : 1;
+  num('quantity'); // records an unreadable count, so the row is rejected rather than read as 1
+  const quantity = rowCartons(row, mapping, locales);
 
   const rawNet = Math.abs(num('netWeight').value);
   const rawGross = Math.abs(num('grossWeight').value);
-  // Weight-basis: columns may hold per-shipper (default) or per-unit values.
+  /* A column may hold the value for one carton, one piece, or the whole row. Everything
+     past this point is per carton (net weight: per piece). */
+  const perCarton = (value, basis) => {
+    if (basis === 'total') return value / quantity;
+    return basis === 'unit' ? value * packSize : value;
+  };
   const netWeightPerUnit =
-    dimConfig.netWeightBasis === 'unit' ? rawNet : rawNet / packSize;
-  const grossWeightPerShipper =
-    dimConfig.grossWeightBasis === 'unit' ? rawGross * packSize : rawGross;
+    dimConfig.netWeightBasis === 'unit'
+      ? rawNet
+      : perCarton(rawNet, dimConfig.netWeightBasis) / packSize;
+  const grossWeightPerShipper = perCarton(rawGross, dimConfig.grossWeightBasis);
 
   const cbmCell = num('cbm');
-  const fileCBM = Math.abs(cbmCell.value);
+  const fileCBM = perCarton(Math.abs(cbmCell.value), dimConfig.cbmBasis);
   /* Pre-calc CBM is only valid when the user intentionally mapped NO dim columns.
      If dim columns were mapped but came back empty, that is bad data and must
      surface as a rejected row — falling back to a CBM column would mask it. */

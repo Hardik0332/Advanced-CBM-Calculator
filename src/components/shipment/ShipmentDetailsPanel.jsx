@@ -15,6 +15,7 @@ import { useState, memo } from 'react';
 import { ChevronIcon } from '../icons/Icons';
 import { INCOTERMS } from '../../hooks/useCompanyProfile';
 import { CURRENCY_OPTIONS } from '../../utils/numberToWords';
+import { ONE_OFF_PARTY } from '../../utils/schema';
 
 const fieldClass = `w-full bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700
   rounded-lg px-2 py-1.5 text-[11px] font-medium text-surface-800 dark:text-surface-100
@@ -59,6 +60,73 @@ const Picker = ({ id, label, value, onChange, options }) => (
   </div>
 );
 
+/**
+ * Who fills one role: a saved party, or one typed here for this shipment only.
+ * The typed details are kept if another party is picked, so switching back loses nothing.
+ */
+const PartyPicker = ({ role, label, emptyLabel, parties, trade, updateTradeMeta }) => {
+  const idField = `${role}Id`;
+  const typed = trade.oneOffParties?.[role] || {};
+  const setTyped = (field, value) =>
+    updateTradeMeta('oneOffParties', {
+      ...trade.oneOffParties,
+      [role]: { ...typed, [field]: value },
+    });
+
+  return (
+    <div>
+      <Picker
+        id={`trade-${role}`}
+        label={label}
+        value={trade[idField]}
+        onChange={(v) => updateTradeMeta(idField, v)}
+        options={[
+          { value: '', label: emptyLabel },
+          ...parties.map((p) => ({ value: p.id, label: p.label || p.name || 'Untitled party' })),
+          { value: ONE_OFF_PARTY, label: 'Type one in…' },
+        ]}
+      />
+      {trade[idField] === ONE_OFF_PARTY && (
+        <div className="mt-2 pl-3 border-l-2 border-accent-200 dark:border-accent-800 space-y-2">
+          <Field
+            id={`trade-${role}-name`}
+            label="Name"
+            value={typed.name}
+            onChange={(v) => setTyped('name', v)}
+            placeholder="Buyer GmbH"
+          />
+          <div>
+            <label htmlFor={`trade-${role}-address`} className={labelClass}>
+              Address
+            </label>
+            <textarea
+              id={`trade-${role}-address`}
+              rows={2}
+              value={typed.address ?? ''}
+              onChange={(e) => setTyped('address', e.target.value)}
+              className={`${fieldClass} resize-y`}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <Field
+              id={`trade-${role}-contact`}
+              label="Contact / email"
+              value={typed.contact}
+              onChange={(v) => setTyped('contact', v)}
+            />
+            <Field
+              id={`trade-${role}-tax`}
+              label="Tax ID"
+              value={typed.taxId}
+              onChange={(v) => setTyped('taxId', v)}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 /** Section heading inside the panel. */
 const Group = ({ title, children }) => (
   <div className="space-y-2">
@@ -73,18 +141,12 @@ const ShipmentDetailsPanel = memo(
   ({ trade, updateTradeMeta, company, onOpenProfile, defaultOpen = false }) => {
     const [open, setOpen] = useState(defaultOpen);
 
-    const partyOptions = [
-      { value: '', label: '— none —' },
-      ...(company?.parties || []).map((p) => ({
-        value: p.id,
-        label: p.label || p.name || 'Untitled party',
-      })),
-    ];
+    const parties = company?.parties || [];
 
     /* How many fields carry something. Shown on the collapsed header so a user can
        see at a glance whether this shipment has document data without opening it. */
     const filled = Object.values(trade || {}).filter(
-      (v) => v !== '' && v !== null && v !== undefined
+      (v) => v !== '' && v !== null && v !== undefined && typeof v !== 'object'
     ).length;
 
     return (
@@ -198,46 +260,34 @@ const ShipmentDetailsPanel = memo(
             </Group>
 
             <Group title="Parties">
-              {(company?.parties || []).length === 0 ? (
-                <p className="text-[10px] text-surface-500 dark:text-surface-400 leading-relaxed">
-                  No saved parties yet.{' '}
-                  <button
-                    type="button"
-                    onClick={onOpenProfile}
-                    className="font-bold text-accent-600 dark:text-accent-300 underline hover:no-underline"
-                  >
-                    Add them in the company profile
-                  </button>{' '}
-                  to select a consignee here.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 gap-2">
-                  <Picker
-                    id="trade-shipper"
-                    label="Shipper / exporter"
-                    value={trade.shipperId}
-                    onChange={(v) => updateTradeMeta('shipperId', v)}
-                    options={[
-                      { value: '', label: 'Your company profile' },
-                      ...partyOptions.slice(1),
-                    ]}
+              <div className="grid grid-cols-1 gap-2">
+                {[
+                  ['shipper', 'Shipper / exporter', 'Your company profile'],
+                  ['consignee', 'Consignee', '— none —'],
+                  ['notify', 'Notify party', '— none —'],
+                ].map(([role, label, emptyLabel]) => (
+                  <PartyPicker
+                    key={role}
+                    role={role}
+                    label={label}
+                    emptyLabel={emptyLabel}
+                    parties={parties}
+                    trade={trade}
+                    updateTradeMeta={updateTradeMeta}
                   />
-                  <Picker
-                    id="trade-consignee"
-                    label="Consignee"
-                    value={trade.consigneeId}
-                    onChange={(v) => updateTradeMeta('consigneeId', v)}
-                    options={partyOptions}
-                  />
-                  <Picker
-                    id="trade-notify"
-                    label="Notify party"
-                    value={trade.notifyId}
-                    onChange={(v) => updateTradeMeta('notifyId', v)}
-                    options={partyOptions}
-                  />
-                </div>
-              )}
+                ))}
+              </div>
+              <p className="text-[10px] text-surface-500 dark:text-surface-400 leading-relaxed">
+                Shipping to someone often?{' '}
+                <button
+                  type="button"
+                  onClick={onOpenProfile}
+                  className="font-bold text-accent-600 dark:text-accent-300 underline hover:no-underline"
+                >
+                  Save them in the company profile
+                </button>
+                .
+              </p>
             </Group>
 
             <Group title="Transport">

@@ -56,6 +56,7 @@
 - Save, search, edit, and delete products
 - Import from **CSV or Excel** with a guided 3-step wizard, into the directory or straight into a shipment
 - Smart column auto-mapping — recognises common header aliases
+- Recognises columns of row totals ("Total G.W.", "Total CBM") and converts them to one carton
 - Warns when dimensions look like the wrong unit, and lets you download any rejected rows
 - Duplicate detection and empty/junk-row filtering on import
 - Manual product entry modal with full dimension and weight fields

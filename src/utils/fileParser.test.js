@@ -172,3 +172,30 @@ describe('oversized cartons', () => {
     expect(p.warnings).toContain('Implausibly large CBM');
   });
 });
+
+describe('columns holding row totals', () => {
+  const mapping = { name: 'N', packSize: 'P', quantity: 'Q', netWeight: 'NW', grossWeight: 'GW', cbm: 'V' };
+  const totals = { netWeightBasis: 'total', grossWeightBasis: 'total', cbmBasis: 'total' };
+  const row = { N: 'Coffee', P: 12, Q: 25, NW: 270, GW: 312.5, V: 1.8 };
+
+  it('are divided by the cartons on the row', () => {
+    const [p] = applyMapping([row], mapping, totals);
+    expect(p.grossWeightPerShipper).toBeCloseTo(12.5);
+    expect(p.netWeightPerUnit * p.packSize).toBeCloseTo(10.8);
+    expect(p.cbmPerShipper).toBeCloseTo(0.072);
+  });
+  it('are taken as they are when no carton count is mapped or filled in', () => {
+    const noQty = { ...mapping, quantity: undefined };
+    expect(applyMapping([row], noQty, totals)[0].grossWeightPerShipper).toBe(312.5);
+    expect(applyMapping([{ ...row, Q: '' }], mapping, totals)[0].grossWeightPerShipper).toBe(312.5);
+  });
+  it('do not raise a false CBM warning beside dimensions', () => {
+    const dims = { ...mapping, length: 'L', width: 'W', height: 'H' };
+    const sized = { ...row, L: 60, W: 40, H: 30 };
+    expect(applyMapping([sized], dims, totals)[0].status).toBe('new');
+    expect(applyMapping([sized], dims, {})[0].warnings).toContain('File CBM disagrees with dimensions');
+  });
+  it('still rejects a row whose carton count cannot be read', () => {
+    expect(applyMapping([{ ...row, Q: 'many' }], mapping, totals)[0].status).toBe('skipped');
+  });
+});

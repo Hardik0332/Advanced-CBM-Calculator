@@ -23,6 +23,8 @@
  * The whole module is pure and synchronous apart from the three functions that
  * actually talk to a browser API, which keeps it testable without a DOM.
  */
+import { fmtCBM } from './calculations';
+import { fmtNum } from './freight';
 
 /* ────────────────────────────── Recipients ────────────────────────────── */
 
@@ -173,6 +175,13 @@ const line = (label, value) => {
 /** How many item lines the body lists before it summarises the rest. */
 export const MAIL_BODY_ITEM_LIMIT = 20;
 
+/** Spreadsheets carry raw figures; a person reading 2.69664425 m³ in a mail should not. */
+const TOTALS_FORMAT = {
+  'Total CBM': fmtCBM,
+  'Net Weight (kg)': (v) => fmtNum(v),
+  'Gross Weight (kg)': (v) => fmtNum(v),
+};
+
 /** `a`, `a and b`, `a, b and c`. */
 const listPhrase = (items) => {
   if (items.length <= 1) return items[0] || '';
@@ -228,7 +237,9 @@ export const buildMailBody = (ctx, { documentLabels = [], itemLimit = MAIL_BODY_
   if (shipment.length) blocks.push(['SHIPMENT', ...shipment].join('\n'));
 
   /* ── Totals, straight off the same pairs the documents print ── */
-  const totals = (ctx?.totalsPairs || []).map(([label, value]) => line(label, value)).filter(Boolean);
+  const totals = (ctx?.totalsPairs || [])
+    .map(([label, value]) => line(label, TOTALS_FORMAT[label]?.(value) ?? value))
+    .filter(Boolean);
   if (totals.length) blocks.push(['TOTALS', ...totals].join('\n'));
 
   /* ── Freight: the billed figure and why, which is the number that gets queried ── */
@@ -257,8 +268,8 @@ export const buildMailBody = (ctx, { documentLabels = [], itemLimit = MAIL_BODY_
     const rows = shown.map((r) => {
       const bits = [
         r.dimsLabel,
-        r.cbmTotal ? `${r.cbmTotal} m³` : null,
-        r.grossTotal ? `${r.grossTotal} kg gross` : null,
+        r.cbmTotal ? `${fmtCBM(r.cbmTotal)} m³` : null,
+        r.grossTotal ? `${fmtNum(r.grossTotal)} kg gross` : null,
       ].filter(Boolean);
       const qty = `${r.quantity} × ${r.packSize} pcs`;
       return `${r.idx}. ${r.name || 'Unnamed item'} — ${qty}${bits.length ? ` · ${bits.join(' · ')}` : ''}`;

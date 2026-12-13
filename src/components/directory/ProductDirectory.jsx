@@ -3,14 +3,8 @@
  */
 import { useMemo, memo } from 'react';
 import { SearchIcon, ChevronIcon, ImportIcon, TrashIcon } from '../icons/Icons';
-import { calcCBM, fmtCBM } from '../../utils/calculations';
-
-/** CBM for a product card — dims win; otherwise fall back to pre-calc value. */
-const productCBM = (p) => {
-  if (p.length > 0 && p.width > 0 && p.height > 0)
-    return calcCBM(p.length, p.width, p.height, p.unit);
-  return Number(p.cbmPerShipper) || 0;
-};
+import { fmtCBM } from '../../utils/calculations';
+import { productCBM } from '../../utils/shipmentItems';
 
 const ProductDirectory = memo(({
   products,

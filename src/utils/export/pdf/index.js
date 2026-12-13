@@ -14,7 +14,7 @@ import { renderPackingList, packingListColumnCount } from './packingList';
 import { renderShipmentSummary } from './shipmentSummary';
 import { renderCommercialInvoice } from './commercialInvoice';
 import { orientationFor } from './layout';
-import { prepareFont } from './unicodeFont';
+import { pdfSafeContext, prepareFont } from './unicodeFont';
 import { exportFileName, MIME } from '../files';
 import { PDF_DOCUMENTS, defaultDocumentSelection } from '../catalog';
 
@@ -67,7 +67,7 @@ const renderOne = async ({ jsPDF, autoTable, spec, ctx }) => {
 /**
  * Export the selected PDF documents.
  *
- * @param {object} ctx - A `buildExportContext` result.
+ * @param {object} rawCtx - A `buildExportContext` result.
  * @param {object} [opts]
  * @param {object} [opts.documents] - `{ key: boolean }`; defaults to `PDF_DOCUMENTS`.
  * @param {boolean} [opts.combined=true] - One file containing every selected
@@ -78,7 +78,9 @@ const renderOne = async ({ jsPDF, autoTable, spec, ctx }) => {
  * @returns {Promise<{files: string[], warnings: string[], pages: number,
  *   artifacts: Array<{filename: string, blob: Blob, mime: string}>}>}
  */
-export const exportPDF = async (ctx, opts = {}) => {
+export const exportPDF = async (rawCtx, opts = {}) => {
+  // The directory is never printed here, so it is not worth copying.
+  const ctx = pdfSafeContext({ ...rawCtx, products: [] });
   /* One import for the whole PDF layer. Vite splits this into its own chunk, so
      the app's first paint never pays for it. */
   const [{ jsPDF }, autoTableModule] = await Promise.all([

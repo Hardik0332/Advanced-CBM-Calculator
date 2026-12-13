@@ -724,3 +724,55 @@ describe('packing list notes', () => {
     expect(text).toContain('We hereby certify');
   });
 });
+
+describe('PDF text the font can draw', () => {
+  it('prints the app’s own workings as plain text', async () => {
+    const { artifacts } = await (await import('./export/pdf')).exportPDF(ctx({ meta: { destinationCountry: 'US' } }), {
+      documents: { packingList: false, shipmentSummary: true, commercialInvoice: false },
+      output: 'blob',
+    });
+    const text = await artifacts[0].blob.text();
+    // A line with an undrawable character is written as hex, so the words would be missing.
+    expect(text).toContain('measured per piece: sum of');
+    expect(text).toContain('sum of \\(gross weight per shipper');
+  });
+
+  it('has nothing undrawable in any working or note, on any lane', async () => {
+    const { analyseText, pdfSafe } = await import('./export/pdf/unicodeFont');
+    const { computeFreight } = await import('./freight');
+    const { COUNTRY_OPTION_GROUPS } = await import('./countryProfiles');
+    for (const country of COUNTRY_OPTION_GROUPS.flatMap((g) => g.options)) {
+      for (const mode of ['air', 'courier', 'ocean_lcl', 'ocean_fcl']) {
+        const f = computeFreight({ items, totals, mode, container: '40hc', country });
+        const strings = [...f.workings.flatMap((w) => [w.label, w.expression, w.display]), ...f.notes, f.countryLabel];
+        expect(analyseText(strings.map(pdfSafe)).samples).toEqual([]);
+      }
+    }
+  });
+
+  it('leaves the logo alone', async () => {
+    const { pdfSafeContext } = await import('./export/pdf/unicodeFont');
+    expect(pdfSafeContext({ company: { logo: 'data:→', name: 'A→B' }, n: 1, x: null })).toEqual({
+      company: { logo: 'data:→', name: 'A->B' }, n: 1, x: null,
+    });
+  });
+});
+
+describe('one-off buyer on documents', () => {
+  it('is used when chosen, and ignored when a saved party is', () => {
+    const oneOffParties = { consignee: { name: 'Walk-in Buyer', address: 'Oslo' } };
+    expect(ctx({ meta: { consigneeId: 'one-off', oneOffParties } }).consignee.name).toBe('Walk-in Buyer');
+    expect(ctx({ meta: { consigneeId: 'p1', oneOffParties } }).consignee.name).toBe('Buyer GmbH');
+    expect(ctx({ meta: { consigneeId: 'one-off' } }).consignee).toBeNull();
+  });
+});
+
+describe('directory export volume', () => {
+  it('is worked out for imported products, which only store dimensions', async () => {
+    const products = [{ name: 'Box', unit: 'cm', length: 50, width: 40, height: 30 }, { name: 'Pre', cbmPerShipper: 0.25 }];
+    const { artifacts } = await (await import('./export/csv')).exportCSV(ctx({ products }), { table: 'directory', output: 'blob' });
+    const rows = (await artifacts[0].blob.text()).trim().split('\r\n');
+    expect(rows[1]).toMatch(/,0\.06$/);
+    expect(rows[2]).toMatch(/,0\.25$/);
+  });
+});

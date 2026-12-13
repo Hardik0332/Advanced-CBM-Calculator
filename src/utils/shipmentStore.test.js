@@ -157,3 +157,17 @@ describe('persistence round-trip', () => {
     expect(metaToRaw(meta)).not.toHaveProperty('trade');
   });
 });
+
+describe('one-off parties', () => {
+  it('survive saving, tidied and limited to real roles', () => {
+    const meta = metaFromRaw({
+      consigneeId: 'one-off',
+      oneOffParties: { consignee: { name: ' Buyer GmbH ', address: 'Hamburg' }, other: { name: 'x' }, notify: 'junk' },
+    });
+    expect(meta.trade.oneOffParties).toEqual({
+      consignee: { name: 'Buyer GmbH', address: 'Hamburg', contact: '', taxId: '' },
+    });
+    expect(metaFromRaw(metaToRaw(meta))).toEqual(meta);
+    expect(metaFromRaw(null).trade.oneOffParties).toEqual({});
+  });
+});

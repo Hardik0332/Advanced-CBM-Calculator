@@ -200,3 +200,12 @@ describe('inferDimensionUnit — never mutates, only suggests', () => {
     expect(CANDIDATE_UNITS).toContain(r.suggested);
   });
 });
+
+describe('inferDimensionUnit — CBM column of row totals', () => {
+  it('divides by the cartons before comparing', () => {
+    const rows = mmRows.map((r) => ({ ...r, CBM: r.CBM * 10, Q: 10 }));
+    const infer = (cartonsOf) => inferDimensionUnit(rows, mappingWithCBM, 'mm', {}, null, cartonsOf);
+    expect(infer((r) => r.Q).reason).toMatch(/match/i);
+    expect(infer(null).evidence.method).not.toBe('cbm-cross-check');
+  });
+});

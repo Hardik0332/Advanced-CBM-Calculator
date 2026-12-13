@@ -22,8 +22,9 @@ import {
   detectColumnLocales,
   detectDimDelimiter,
   detectDimLocale,
+  rowCartons,
 } from '../../utils/fileParser';
-import { FIELD_DEFS } from '../../utils/headerMap';
+import { FIELD_DEFS, isRowTotal } from '../../utils/headerMap';
 import { inferDimensionUnit } from '../../utils/unitInference';
 import { calcCBM, fmtCBM } from '../../utils/calculations';
 import { tagDuplicates } from '../../utils/deduplication';
@@ -317,9 +318,16 @@ const ColumnMappingStep = ({ headers, rows, onMappingComplete, onBack }) => {
   const [dimColumn, setDimColumn] = useState(autoMap.combinedDimColumn || '');
   const [manualDelimiter, setManualDelimiter] = useState('');
   const [importUnit, setImportUnit] = useState('cm');
-  // Weight basis: are the weight columns per-shipper (carton) or per-unit (piece)?
-  const [netWeightBasis, setNetWeightBasis] = useState('shipper');
-  const [grossWeightBasis, setGrossWeightBasis] = useState('shipper');
+  /* What one value in a weight or CBM column covers: a carton, a piece, or the whole row.
+     Follows the column's own name until the user picks; choosing another column for the
+     field drops their pick, which was about the old one. */
+  const [basisChoice, setBasisChoice] = useState({});
+  const basisOf = (field) =>
+    basisChoice[field] ?? (isRowTotal(mapping[field]) ? 'total' : 'shipper');
+  const cbmBasis = basisOf('cbm');
+  const usesTotals = ['cbm', 'netWeight', 'grossWeight'].some(
+    (field) => mapping[field] && basisOf(field) === 'total'
+  );
   const [importTarget, setImportTarget] = useState('directory');
   const [showAdvanced, setShowAdvanced] = useState(
     () => ADVANCED_FIELDS.some((f) => autoMap.mapping[f])
@@ -362,8 +370,10 @@ const ColumnMappingStep = ({ headers, rows, onMappingComplete, onBack }) => {
             locale: locales[dimColumn],
           })
       : null;
-    return inferDimensionUnit(rows, mapping, importUnit, locales, readDims);
-  }, [rows, mapping, importUnit, locales, combinedDim, dimColumn, delimiter]);
+    const cartonsOf =
+      cbmBasis === 'total' ? (row) => rowCartons(row, mapping, locales) : null;
+    return inferDimensionUnit(rows, mapping, importUnit, locales, readDims, cartonsOf);
+  }, [rows, mapping, importUnit, locales, combinedDim, dimColumn, delimiter, cbmBasis]);
 
   const applyUnitSuggestion = useCallback(() => {
     if (unitHint.suggested) setImportUnit(unitHint.suggested);
@@ -382,8 +392,9 @@ const ColumnMappingStep = ({ headers, rows, onMappingComplete, onBack }) => {
       column: combinedDim ? dimColumn : null,
       delimiter: combinedDim ? delimiter : null,
       unit: importUnit,
-      netWeightBasis,
-      grossWeightBasis,
+      netWeightBasis: basisOf('netWeight'),
+      grossWeightBasis: basisOf('grossWeight'),
+      cbmBasis,
       locales,
     };
     const finalMapping = { ...mapping };
@@ -434,7 +445,10 @@ const ColumnMappingStep = ({ headers, rows, onMappingComplete, onBack }) => {
         <select
           id={`map-${key}`}
           value={mapping[key] || ''}
-          onChange={(e) => setMapping((p) => ({ ...p, [key]: e.target.value }))}
+          onChange={(e) => {
+            setMapping((p) => ({ ...p, [key]: e.target.value }));
+            setBasisChoice((p) => ({ ...p, [key]: undefined }));
+          }}
           className={selClass(!!mapping[key])}
         >
           <option value="">— Select —</option>
@@ -708,66 +722,59 @@ const ColumnMappingStep = ({ headers, rows, onMappingComplete, onBack }) => {
         )}
       </div>
 
-      {/* Weight basis — only shown when a weight column is mapped */}
-      {(mapping.netWeight || mapping.grossWeight) && (
+      {/* What weight and CBM values cover — only for columns that are mapped */}
+      {(mapping.netWeight || mapping.grossWeight || mapping.cbm) && (
         <div className="p-4 rounded-xl bg-accent-50/80 dark:bg-accent-950/20 border border-accent-200 dark:border-accent-800/50 fade-in space-y-3">
           <p className="text-xs font-bold text-surface-700 dark:text-surface-300 uppercase tracking-wider">
-            ⚖️ What do your weight columns represent?
+            ⚖️ What does each value cover?
           </p>
-          {mapping.netWeight && (
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 truncate">
-                Net Weight (&quot;{mapping.netWeight}&quot;)
-              </span>
-              <div className="flex items-center bg-white dark:bg-surface-800 rounded-lg p-0.5 border border-surface-200 dark:border-surface-700">
-                {[
-                  ['shipper', 'Per Shipper'],
-                  ['unit', 'Per Piece'],
-                ].map(([val, label]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setNetWeightBasis(val)}
-                    className={`px-3 py-1 rounded-md text-[10px] font-bold uppercase ${netWeightBasis === val
-                      ? 'bg-accent-50 dark:bg-accent-900/40 text-accent-700 dark:text-accent-300 shadow-sm'
-                      : 'text-surface-500 dark:text-surface-300'
-                      }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+          {[
+            ['netWeight', 'Net Weight', [['shipper', 'One carton'], ['unit', 'One piece'], ['total', 'Whole row']]],
+            ['grossWeight', 'Gross Weight', [['shipper', 'One carton'], ['unit', 'One piece'], ['total', 'Whole row']]],
+            ['cbm', 'CBM', [['shipper', 'One carton'], ['total', 'Whole row']]],
+          ]
+            .filter(([field]) => mapping[field])
+            .map(([field, label, options]) => (
+              <div key={field} className="flex items-center justify-between gap-3 flex-wrap">
+                <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 truncate">
+                  {label} (&quot;{mapping[field]}&quot;)
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-label={`What ${label} covers`}
+                  className="flex items-center bg-white dark:bg-surface-800 rounded-lg p-0.5 border border-surface-200 dark:border-surface-700"
+                >
+                  {options.map(([val, text]) => (
+                    <button
+                      key={val}
+                      id={`basis-${field}-${val}`}
+                      type="button"
+                      role="radio"
+                      aria-checked={basisOf(field) === val}
+                      onClick={() => setBasisChoice((p) => ({ ...p, [field]: val }))}
+                      className={`px-3 py-1 rounded-md text-[11px] font-bold ${basisOf(field) === val
+                        ? 'bg-accent-50 dark:bg-accent-900/40 text-accent-700 dark:text-accent-300 shadow-sm'
+                        : 'text-surface-500 dark:text-surface-300'
+                        }`}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            ))}
+          {usesTotals && mapping.quantity && (
+            <p className="text-[11px] text-surface-500 dark:text-surface-300">
+              Whole-row values are divided by &quot;{mapping.quantity}&quot; to get one carton.
+            </p>
           )}
-          {mapping.grossWeight && (
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <span className="text-xs font-semibold text-surface-700 dark:text-surface-300 truncate">
-                Gross Weight (&quot;{mapping.grossWeight}&quot;)
-              </span>
-              <div className="flex items-center bg-white dark:bg-surface-800 rounded-lg p-0.5 border border-surface-200 dark:border-surface-700">
-                {[
-                  ['shipper', 'Per Shipper'],
-                  ['unit', 'Per Piece'],
-                ].map(([val, label]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    onClick={() => setGrossWeightBasis(val)}
-                    className={`px-3 py-1 rounded-md text-[10px] font-bold uppercase ${grossWeightBasis === val
-                      ? 'bg-accent-50 dark:bg-accent-900/40 text-accent-700 dark:text-accent-300 shadow-sm'
-                      : 'text-surface-500 dark:text-surface-300'
-                      }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
+          {usesTotals && !mapping.quantity && (
+            <p className="flex items-start gap-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+              <span className="flex-shrink-0"><WarningIcon /></span>
+              Whole-row values need a Quantity (Cartons) column to divide by. Without one, each
+              row is read as a single carton.
+            </p>
           )}
-          <p className="text-[11px] text-surface-500 dark:text-surface-300">
-            &quot;Per Shipper&quot; = the value is for a whole carton/box. &quot;Per
-            Piece&quot; = the value is for one unit inside the carton.
-          </p>
         </div>
       )}
 

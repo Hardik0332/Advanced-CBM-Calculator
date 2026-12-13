@@ -222,6 +222,23 @@ const TRADE_STRING_FIELDS = [
   'notifyId',
 ];
 
+/** Party choice meaning "typed on this shipment" rather than picked from the saved book. */
+export const ONE_OFF_PARTY = 'one-off';
+
+/** The parties typed straight onto a shipment, by role. */
+const normalizeOneOffParties = (raw) => {
+  const out = {};
+  if (!isPlainObject(raw)) return out;
+  for (const role of ['shipper', 'consignee', 'notify']) {
+    const p = raw[role];
+    if (!isPlainObject(p)) continue;
+    out[role] = {
+      name: str(p.name), address: str(p.address), contact: str(p.contact), taxId: str(p.taxId),
+    };
+  }
+  return out;
+};
+
 /**
  * Normalise shipment metadata (PO number, container, freight mode, custom
  * container capacity, destination/carrier rule selections and their overrides,
@@ -268,6 +285,7 @@ export const normalizeMeta = (raw) => {
       : null,
 
     ...trade,
+    oneOffParties: normalizeOneOffParties(raw.oneOffParties),
     /* Invoice charges. Blank stays blank rather than becoming 0, so an invoice
        does not print a "Freight: 0.00" line the user never asked for. */
     freightCharge: money(raw.freightCharge),

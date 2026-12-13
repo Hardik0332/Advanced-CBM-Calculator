@@ -112,3 +112,14 @@ describe('tagDuplicates', () => {
       .toEqual([['new', 5], ['new', 7]]);
   });
 });
+
+describe('compositeKey volume', () => {
+  const dims = { name: 'Box', length: 50, width: 40, height: 30, packSize: 1, netWeightPerUnit: 0, grossWeightPerShipper: 0 };
+  it('ignores a stored CBM that only repeats the dimensions', () => {
+    expect(compositeKey({ ...dims, cbmPerShipper: 0.06 })).toBe(compositeKey(dims));
+  });
+  it('still tells pre-calculated products apart', () => {
+    const preset = { ...dims, length: 0, width: 0, height: 0 };
+    expect(compositeKey({ ...preset, cbmPerShipper: 0.1 })).not.toBe(compositeKey({ ...preset, cbmPerShipper: 0.2 }));
+  });
+});

@@ -21,6 +21,7 @@ import {
   INVOICE_COLUMNS,
 } from './rows';
 import { exportFileName, downloadText, UTF8_BOM, MIME } from './files';
+import { productCBM } from '../shipmentItems';
 import { CSV_TABLES, DEFAULT_CSV_TABLE, findByKey } from './catalog';
 
 /**
@@ -61,7 +62,7 @@ const BUILDERS = {
             p?.packingString ?? '',
             p?.netWeightPerUnit ?? '',
             p?.grossWeightPerShipper ?? '',
-            p?.cbmPerShipper ?? '',
+            productCBM(p || {}) || '',
           ]),
         ]
       : null,

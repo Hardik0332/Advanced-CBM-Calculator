@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mapHeaders, scoreField, FIELD_DEFS, CONFIDENCE } from './headerMap';
+import { mapHeaders, scoreField, isRowTotal, FIELD_DEFS, CONFIDENCE } from './headerMap';
 
 describe('mapHeaders — the order-dependence bug', () => {
   /* The original implementation used first-substring-wins. Because
@@ -26,9 +26,13 @@ describe('mapHeaders — the order-dependence bug', () => {
     expect(mapHeaders(['Height', 'Depth']).mapping.height).toBe('Height');
   });
 
-  it('prefers Total CBM over a bare CBM column', () => {
-    const { mapping } = mapHeaders(['Item', 'CBM', 'Total CBM']);
-    expect(mapping.cbm).toBe('Total CBM');
+  it('prefers a per-carton column over a row total, whatever the order', () => {
+    const pick = (headers, field) => mapHeaders(['Item', ...headers]).mapping[field];
+    expect(pick(['Total CBM', 'CBM'], 'cbm')).toBe('CBM');
+    expect(pick(['Total CBM', 'CBM/CTN'], 'cbm')).toBe('CBM/CTN');
+    expect(pick(['Total Gross Weight', 'Gross Weight'], 'grossWeight')).toBe('Gross Weight');
+    expect(pick(['Total N.W.', 'N.W.'], 'netWeight')).toBe('N.W.');
+    expect(pick(['Total CBM'], 'cbm')).toBe('Total CBM'); // still used when it is all there is
   });
 });
 
@@ -267,4 +271,40 @@ describe('scoreField', () => {
   it('tolerates a typo via fuzzy matching', () => {
     expect(scoreField('Lenght', FIELD_DEFS.length)).toBeGreaterThan(0);
   });
+});
+
+describe('packing-list shorthand', () => {
+  const fieldOf = (header) =>
+    Object.entries(mapHeaders(['Product Name', 'Length', 'Width', 'Height', header]).mapping)
+      .find(([, h]) => h === header)?.[0];
+
+  it.each(['Pcs/Carton', 'PCS/CTN', 'Units/Carton', 'Pieces per Box', 'Case Pack', 'Pack'])(
+    'reads %s as the pack size', (h) => expect(fieldOf(h)).toBe('packSize')
+  );
+  it.each(['Qty/Carton', 'Qty per Ctn', 'Qty/Box', 'Inner Qty'])(
+    'reads %s as pieces in a carton, never the carton count', (h) => expect(fieldOf(h)).toBe('packSize')
+  );
+  it.each([['N.W.', 'netWeight'], ['NW (KGS)', 'netWeight'], ['G.W.', 'grossWeight'], ['G.W/CTN', 'grossWeight'], ['Ctn Weight', 'grossWeight'], ['CTN', 'quantity'], ['Cartons', 'quantity']])(
+    'reads %s as %s', (h, field) => expect(fieldOf(h)).toBe(field)
+  );
+  it('leaves unrelated columns alone', () => {
+    expect(fieldOf('Pack Type')).not.toBe('packSize');
+    expect(fieldOf('Freight')).toBeUndefined();
+  });
+  it('prefers the full name when both are present', () => {
+    expect(mapHeaders(['Item', 'Pack', 'Pack Size']).mapping.packSize).toBe('Pack Size');
+  });
+  it('never takes a weight column for the height, with or without a real one', () => {
+    expect(mapHeaders(['Item', 'Weight']).mapping.height).toBeUndefined();
+    expect(mapHeaders(['Artikel', 'Bruttogewicht']).mapping.height).toBeUndefined();
+  });
+});
+
+describe('isRowTotal', () => {
+  it.each(['Total Gross Weight', 'Total CBM', 'TTL CBM', 'TotalCBM', 'CBM (Total)', 'Sum of CBM', 'T.G.W.', 'T.N.W (KGS)', 'TCBM'])(
+    'sees %s as a row total', (h) => expect(isRowTotal(h)).toBe(true)
+  );
+  it.each(['Gross Weight', 'G.W.', 'CBM', 'CBM/CTN', 'Net Wt', 'Summary', '', undefined])(
+    'sees %s as an ordinary column', (h) => expect(isRowTotal(h)).toBe(false)
+  );
 });

@@ -12,6 +12,8 @@ import { FileDocIcon, ExcelIcon } from '../icons/Icons';
 import Modal from '../ui/Modal';
 import { exportRawDataExcel } from '../../utils/exporting';
 import { getRawData } from '../../utils/storage';
+import { trimFloat } from '../../utils/numbers';
+import { productCBM } from '../../utils/shipmentItems';
 
 /** Fall back to the normalised fields when a product was never imported. */
 const derivedRawData = (product) => ({
@@ -23,21 +25,14 @@ const derivedRawData = (product) => ({
   'Pack Size': product.packSize || null,
   'Net Wt': product.netWeightPerUnit || null,
   'Gross Wt': product.grossWeightPerShipper || null,
-  CBM: product.cbmPerShipper || null,
+  CBM: productCBM(product) || null,
 });
 
+/* Text is shown as the file had it. Numbers only lose float noise (0.30000000000000004):
+   rounding to 2 decimals turned a 0.045 m³ carton into 0.04 on a screen about raw data. */
 const formatValue = (v) => {
   if (v === null || v === undefined || v === '') return v;
-  if (typeof v === 'number') {
-    return Number.isInteger(v) ? String(v) : v.toFixed(2);
-  }
-  if (typeof v === 'string' && !isNaN(v) && v.trim() !== '') {
-    const num = Number(v);
-    if (!Number.isInteger(num)) {
-      return num.toFixed(2);
-    }
-  }
-  return String(v);
+  return String(typeof v === 'number' ? trimFloat(v, 6) : v);
 };
 
 const ProductSummaryModal = ({ isOpen, onClose, data }) => {

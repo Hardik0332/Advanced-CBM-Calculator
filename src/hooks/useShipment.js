@@ -391,6 +391,24 @@ export function useShipment() {
     [showNotice, setShipment]
   );
 
+  /** Add one product to the directory, or say why not. @returns {boolean} Whether it was added. */
+  const addProduct = useCallback(
+    (product) => {
+      const { nextProducts, added } = mergeProducts(products, [product]);
+      if (added === 0) {
+        showNotice({
+          type: 'error',
+          message: 'Already in your directory',
+          detail: `"${product.name}" is saved with the same size, pack and weights.`,
+        });
+        return false;
+      }
+      setProducts(nextProducts);
+      return true;
+    },
+    [products, showNotice]
+  );
+
   /* ── Save/Edit/Delete product handlers ── */
   const handleSaveProduct = useCallback((savedProduct) => {
     if (editingProduct) {
@@ -418,12 +436,9 @@ export function useShipment() {
       }
       setEditingProduct(null);
     } else {
-      setProducts((prev) => {
-        const { nextProducts } = mergeProducts(prev, [savedProduct]);
-        return nextProducts;
-      });
+      addProduct(savedProduct);
     }
-  }, [editingProduct, activeProductId]);
+  }, [editingProduct, activeProductId, addProduct]);
 
   const handleEditProduct = useCallback((product) => {
     setEditingProduct(product);
@@ -528,7 +543,7 @@ export function useShipment() {
       Number(finalForm.width) > 0 &&
       Number(finalForm.height) > 0;
     const hasPreset = Number(finalForm.presetCBM) > 0;
-    if (!hasDims && !hasPreset) return;
+    if (!hasDims && !hasPreset) return false;
     const cbmPerShipper = hasDims
       ? calcCBM(finalForm.length, finalForm.width, finalForm.height, finalForm.unit)
       : Number(finalForm.presetCBM) || 0;
@@ -554,13 +569,11 @@ export function useShipment() {
       packingString: finalForm.packingString || '',
     };
 
-    setProducts((prev) => {
-      const { nextProducts } = mergeProducts(prev, [newProduct]);
-      return nextProducts;
-    });
-
-    resetForm();
-  }, [form, resetForm]);
+    // Already there: keep what was typed, so it can be changed rather than retyped.
+    const added = addProduct(newProduct);
+    if (added) resetForm();
+    return added;
+  }, [form, resetForm, addProduct]);
 
   /* ── Remove item (instant, with undo) ── */
   const handleRemove = useCallback(

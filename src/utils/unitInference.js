@@ -52,9 +52,10 @@ const median = (arr) => {
  * @param {object} [locales] - Column → decimal convention.
  * @param {(row: object) => {length: number, width: number, height: number}|null} [readDims]
  *   Reads a row's dimensions when they share one column; L/W/H columns are used otherwise.
+ * @param {(row: object) => number} [cartonsOf] - Given when the CBM column holds row totals.
  * @returns {Array<{ l: number, w: number, h: number, cbm: number|null }>}
  */
-const collectSamples = (rows, mapping, locales = {}, readDims = null) => {
+const collectSamples = (rows, mapping, locales = {}, readDims = null, cartonsOf = null) => {
   const out = [];
   const opt = (col) => (col && locales[col] ? { locale: locales[col] } : undefined);
   const lCol = mapping?.length, wCol = mapping?.width, hCol = mapping?.height;
@@ -69,7 +70,8 @@ const collectSamples = (rows, mapping, locales = {}, readDims = null) => {
     const cbmRaw = mapping?.cbm
       ? parseFlexibleNumber(row?.[mapping.cbm], opt(mapping.cbm))
       : null;
-    out.push({ l, w, h, cbm: cbmRaw && cbmRaw > 0 ? cbmRaw : null });
+    const perCarton = cbmRaw && cartonsOf ? cbmRaw / cartonsOf(row) : cbmRaw;
+    out.push({ l, w, h, cbm: perCarton > 0 ? perCarton : null });
   }
   return out;
 };
@@ -128,6 +130,7 @@ const plausibility = (samples, unit) => {
  * @param {string} statedUnit - What the user currently has selected.
  * @param {object} [locales] - Column → decimal convention.
  * @param {Function} [readDims] - See collectSamples; for a combined-dimension column.
+ * @param {Function} [cartonsOf] - See collectSamples; for a CBM column of row totals.
  * @returns {{
  *   suggested: string|null,   // null when the stated unit looks fine or evidence is weak
  *   confidence: 'high'|'medium'|'low',
@@ -136,11 +139,11 @@ const plausibility = (samples, unit) => {
  * }}
  */
 export const inferDimensionUnit = (
-  rows, mapping, statedUnit = 'cm', locales = {}, readDims = null
+  rows, mapping, statedUnit = 'cm', locales = {}, readDims = null, cartonsOf = null
 ) => {
   const none = { suggested: null, confidence: 'low', reason: '', evidence: {} };
 
-  const samples = collectSamples(rows, mapping, locales, readDims);
+  const samples = collectSamples(rows, mapping, locales, readDims, cartonsOf);
   if (samples.length < 3) {
     return { ...none, reason: 'Not enough dimension data to check.' };
   }

@@ -1030,3 +1030,17 @@ describe('copyText', () => {
     expect(removeChild).toHaveBeenCalled();
   });
 });
+
+describe('figures in the message', () => {
+  it('are rounded for reading, not raw spreadsheet values', () => {
+    const body = buildMailBody({
+      totalsPairs: [['Total CBM', 2.69664425], ['Net Weight (kg)', 498], ['Gross Weight (kg)', 12567.6], ['Total Pieces', 716]],
+      records: [{ idx: 1, name: 'Tea', quantity: 14, packSize: 24, cbmTotal: 0.57664425, grossTotal: 101.5 }],
+    });
+    expect(body).toContain('Total CBM: 2.70');
+    expect(body).toContain('Net Weight (kg): 498.00');
+    expect(body).toContain('Gross Weight (kg): 12,567.60');
+    expect(body).toContain('Total Pieces: 716');
+    expect(body).toContain('0.5766 m³ · 101.50 kg gross');
+  });
+});

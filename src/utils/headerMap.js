@@ -24,6 +24,9 @@
 /* ══════════════════════════════════════════════════════════
    Field definitions — aliases ordered MOST SPECIFIC FIRST.
    Alias order matters: earlier entries earn a specificity bonus.
+
+   `exact` holds abbreviations too short or too ordinary to look for inside a longer
+   header: "N.W." is net weight and "Pack" a pack size, but "Pack Type" is neither.
    ══════════════════════════════════════════════════════════ */
 
 export const FIELD_DEFS = {
@@ -87,8 +90,13 @@ export const FIELD_DEFS = {
       'pcs per carton', 'pcs per shipper', 'pieces per pack', 'units per pack',
       'qty per pack', 'no. of pack', 'no of pack', 'number of packs',
       '1 pack qnt', 'pcs/ctn', 'pcs/shipper', 'pack size', 'pack qty',
-      'packing qty', 'units/carton',
+      'packing qty', 'units/carton', 'units per carton', 'units/ctn',
+      'pcs/carton', 'pcs per ctn', 'pcs/box', 'pcs per box', 'pieces per carton',
+      'pieces/carton', 'pieces per box', 'qty per carton', 'qty/carton',
+      'qty per ctn', 'qty/ctn', 'qty per box', 'qty/box', 'quantity per carton',
+      'inner qty', 'case pack',
     ],
+    exact: ['pack'],
   },
   quantity: {
     label: 'Quantity (Cartons)',
@@ -97,8 +105,12 @@ export const FIELD_DEFS = {
       'carton qty', 'cartons', 'ctns', 'shippers', 'boxes', 'cases',
       'quantity', 'qty',
     ],
-    // Guard against "Qty per Pack" being read as a carton count.
-    negative: ['per pack', 'per carton', 'per ctn', 'per shipper', 'pcs per'],
+    exact: ['ctn'],
+    // "Qty per Pack" and "Qty/Carton" count pieces, not cartons.
+    negative: [
+      'per pack', 'per carton', 'per ctn', 'per shipper', 'per box', 'per case', 'pcs per',
+      '/pack', '/carton', '/ctn', '/shipper', '/box', '/case', 'inner',
+    ],
   },
   packingString: {
     label: 'Packing Description',
@@ -113,14 +125,16 @@ export const FIELD_DEFS = {
     aliases: [
       'net weight', 'net wt.', 'net wt', 'nt.wt', 'nt wt', 'unit weight', 'net',
     ],
+    exact: ['nw', 'tnw'],
     negative: ['gross'],
   },
   grossWeight: {
     label: 'Gross Weight',
     aliases: [
       'gross weight', 'gross wt.', 'gross wt', 'gr.wt.', 'gr wt',
-      'shipper weight', 'carton weight', 'gross',
+      'shipper weight', 'carton weight', 'ctn weight', 'ctn wt', 'gross',
     ],
+    exact: ['gw', 'tgw'],
     negative: ['net'],
   },
   hsCode: {
@@ -241,7 +255,12 @@ const scoreAlias = (header, alias) => {
   if (h.startsWith(`${a} `) || hStripped.startsWith(`${a} `)) return 78;
   if (h.endsWith(` ${a}`)) return 72;
   if (containsTokens(hTokens, aTokens)) return 55 + Math.min(a.length, 12);
-  if (h.includes(a)) return 35 + Math.min(a.length, 10);
+  /* Mid-word, for run-together headers like "NetWeight". Short aliases turn up inside
+     anything — "ht" made a lone "Weight" column the height — so a three-letter one only
+     counts at the start ("Lenght"), and a two-letter one not at all. */
+  const midWord =
+    a.length >= 4 || a === 'cbm' ? h.includes(a) : a.length === 3 && h.startsWith(a);
+  if (midWord) return 35 + Math.min(a.length, 10);
 
   // Fuzzy only for aliases long enough that near-misses are meaningful.
   if (a.length >= 4) {
@@ -250,6 +269,37 @@ const scoreAlias = (header, alias) => {
   }
 
   return 0;
+};
+
+/** Words that only qualify an abbreviation: "N.W. (KGS)", "G.W/CTN". */
+const QUALIFIERS = new Set(['kg', 'kgs', 'lb', 'lbs', 'per', 'ctn', 'carton', 'total', 'ttl']);
+
+/**
+ * Does this column hold the total for its row, rather than a value for one carton?
+ * "Total Gross Weight", "TTL CBM", "TotalCBM", "T.G.W." all do.
+ *
+ * The app works in per-carton figures, so a total read as one is multiplied by the
+ * carton count a second time.
+ *
+ * @param {string} header
+ * @returns {boolean}
+ */
+export const isRowTotal = (header) =>
+  tokenize(header).some((t) => ['ttl', 'tot', 'sum'].includes(t) || t.startsWith('total')) ||
+  /^t(nw|gw|cbm)$/.test(
+    tokenize(stripParens(header)).filter((t) => !QUALIFIERS.has(t)).join('')
+  );
+
+/** Fields read per carton, where a column of totals is second best. */
+const PER_CARTON_FIELDS = new Set(['cbm', 'netWeight', 'grossWeight']);
+/** Enough to rank any usable per-carton column above a total, not enough to discard it. */
+const TOTAL_PENALTY = 25;
+
+/** Is the header one of these abbreviations, whatever its dots, spaces and units? */
+const isAbbreviation = (header, exact) => {
+  const tokens = tokenize(stripParens(header));
+  const bare = tokens.filter((t) => !QUALIFIERS.has(t));
+  return exact.includes(tokens.join('')) || exact.includes(bare.join(''));
 };
 
 /**
@@ -266,7 +316,8 @@ export const scoreField = (header, def) => {
   // never be claimed by `unit`.
   if (def.negative?.some((n) => h.includes(normalize(n)))) return 0;
 
-  let best = 0;
+  // Below a full alias match, so "Pack Size" still beats "Pack" when both are there.
+  let best = def.exact && isAbbreviation(header, def.exact) ? 80 : 0;
   const total = def.aliases.length;
   def.aliases.forEach((alias, i) => {
     const base = scoreAlias(header, alias);
@@ -303,7 +354,8 @@ export const mapHeaders = (headers, opts = {}) => {
     if (!def) continue;
     candidates[field] = [];
     for (const header of list) {
-      const score = scoreField(header, def);
+      let score = scoreField(header, def);
+      if (score > 0 && PER_CARTON_FIELDS.has(field) && isRowTotal(header)) score -= TOTAL_PENALTY;
       if (score >= SCORE_THRESHOLD) {
         pairs.push({ field, header, score });
         candidates[field].push({ header, score });

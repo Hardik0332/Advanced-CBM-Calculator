@@ -45,6 +45,39 @@ const WINANSI_EXTRAS = new Set([
  */
 const RENDERABLE_CONTROL = new Set([0x09, 0x0a, 0x0d]); // tab, LF, CR
 
+/**
+ * Symbols the font lacks that have a plain equivalent.
+ *
+ * One character outside WinAnsi makes jsPDF encode its whole line differently, which
+ * stretches every letter and prints the symbol as something else. The app's own workings
+ * did this on every Shipment Summary: Σ came out as £, the minus of a road limit likewise.
+ */
+const PLAIN = [
+  [/Σ\s?/g, 'sum of '],
+  [/−/g, '-'],
+  [/[‐‑]/g, '-'],
+  [/→/g, '->'],
+  [/≤/g, '<='],
+  [/≥/g, '>='],
+  [/≈/g, '~'],
+  [/′/g, "'"],
+  [/″/g, '"'],
+  [/[\u2000-\u200a\u202f]/g, ' '],
+  [/[\u200b-\u200d\ufeff]/g, ''],
+];
+
+export const pdfSafe = (text) => PLAIN.reduce((s, [from, to]) => s.replace(from, to), text);
+
+/** A copy of an export context with every printable string made safe. */
+export const pdfSafeContext = (value, key = '') => {
+  if (typeof value === 'string') return key === 'logo' ? value : pdfSafe(value);
+  if (Array.isArray(value)) return value.map((v) => pdfSafeContext(v));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, pdfSafeContext(v, k)]));
+  }
+  return value;
+};
+
 /** Can the default font render this code point? */
 const isWinAnsi = (cp) =>
   (cp >= 0x20 && cp <= 0x7e) ||

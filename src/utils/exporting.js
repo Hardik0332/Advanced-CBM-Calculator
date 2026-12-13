@@ -20,6 +20,7 @@
  * re-total them; formatting is the PDF layer's business alone.
  */
 import { computeFreight } from './freight';
+import { productCBM } from './shipmentItems';
 import { buildExportContext } from './export/rows';
 import { exportFileName, downloadText, localDateStamp, UTF8_BOM } from './export/files';
 
@@ -213,7 +214,7 @@ const getDisplayRawData = (product) => {
     'Pack Size': product?.packSize || null,
     'Net Wt': product?.netWeightPerUnit || null,
     'Gross Wt': product?.grossWeightPerShipper || null,
-    CBM: product?.cbmPerShipper || null,
+    CBM: (product && productCBM(product)) || null,
   };
 };
 

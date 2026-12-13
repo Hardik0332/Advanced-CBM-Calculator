@@ -198,8 +198,11 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
     return { artifacts: out.artifacts, files: out.files, warnings: out.warnings, signature };
   }, [exportArgs, documents, combined, signature]);
 
-  /** Download an `.eml` draft with the documents already attached. */
-  const deliverEml = async (ready) => {
+  /**
+   * Download an `.eml` draft with the documents already attached.
+   * `because` explains why, when it was not what the user chose.
+   */
+  const deliverEml = async (ready, because = '') => {
     const attachments = await artifactsToParts(ready?.artifacts || []);
     const eml = buildEml({
       from: fromAddress,
@@ -211,8 +214,10 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
     });
     downloadBlob(new Blob([eml], { type: MIME.eml }), emlFileName(subject));
     setStatus({
-      tone: 'ok',
-      text: `Draft downloaded with ${attachments.length} attachment${attachments.length === 1 ? '' : 's'}. Open the .eml file to review and send.`,
+      tone: because ? 'warn' : 'ok',
+      text:
+        `${because}Draft downloaded with ${attachments.length} attachment` +
+        `${attachments.length === 1 ? '' : 's'}. Open the .eml file to review and send.`,
       note: emlNote(attachments.length),
       /* Carried on the status rather than read back off `prepared`, so the button
          offers the documents that went into *this* draft. Changing the selection
@@ -303,11 +308,7 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
         // The user closed the sheet. A completed interaction, not a failure.
         if (result.cancelled) return;
         // Anything else and the share never happened — drop to the next tier.
-        setStatus({
-          tone: 'warn',
-          text: 'Your browser would not open the share sheet, so a mail draft was downloaded instead.',
-        });
-        await deliverEml(ready);
+        await deliverEml(ready, 'Your browser would not open the share sheet. ');
         return;
       }
 

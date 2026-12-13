@@ -47,6 +47,8 @@ export const EMPTY_TRADE_META = {
   notifyId: '',
   freightCharge: '',
   insuranceCharge: '',
+  /* Filled in only for a role whose id above is `ONE_OFF_PARTY`. */
+  oneOffParties: {},
 };
 
 /**
@@ -60,7 +62,7 @@ export const metaFromRaw = (raw) => {
   const custom = m.customContainer;
 
   const trade = {};
-  for (const key of Object.keys(EMPTY_TRADE_META)) trade[key] = m[key] ?? '';
+  for (const [key, empty] of Object.entries(EMPTY_TRADE_META)) trade[key] = m[key] ?? empty;
 
   return {
     poNumber: m.poNumber || '',

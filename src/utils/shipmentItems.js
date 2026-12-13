@@ -31,6 +31,9 @@ const volumeOf = (src, preset) =>
     ? calcCBM(src.length, src.width, src.height, src.unit || 'cm')
     : Number(preset) || 0;
 
+/** A catalog product's CBM per shipper. Imported ones hold only dimensions. */
+export const productCBM = (product) => trimFloat(volumeOf(product, product?.cbmPerShipper));
+
 /**
  * The fields the calculator form owns, as a shipment line without an id.
  *

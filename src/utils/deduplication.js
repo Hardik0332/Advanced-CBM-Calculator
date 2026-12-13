@@ -13,8 +13,12 @@
  * @param {object} p - The product object.
  * @returns {string} A pipe-delimited composite key.
  */
-export const compositeKey = (p) =>
-  `${p.name.trim().toLowerCase()}|${p.unit || 'cm'}|${p.length}|${p.width}|${p.height}|${p.packSize}|${p.netWeightPerUnit}|${p.grossWeightPerShipper}|${p.cbmPerShipper || 0}`;
+export const compositeKey = (p) => {
+  // With dimensions the volume follows from them, and only some records carry it: an
+  // imported product and the same one typed in by hand must come out equal.
+  const hasDims = p.length > 0 && p.width > 0 && p.height > 0;
+  return `${p.name.trim().toLowerCase()}|${p.unit || 'cm'}|${p.length}|${p.width}|${p.height}|${p.packSize}|${p.netWeightPerUnit}|${p.grossWeightPerShipper}|${hasDims ? 0 : p.cbmPerShipper || 0}`;
+};
 
 /**
  * Merge incoming products into existing, skipping exact duplicates.

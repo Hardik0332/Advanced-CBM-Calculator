@@ -19,6 +19,7 @@
  */
 import { toCm, fmtCBM } from '../calculations';
 import { billedFigure } from '../freight';
+import { ONE_OFF_PARTY } from '../schema';
 import { safeNum, safeNonNegative, clampInt, trimFloat } from '../numbers';
 
 /** Round only to kill float noise, never to lose precision. */
@@ -587,6 +588,12 @@ export const resolveParty = (ref, company = null) => {
   return found || null;
 };
 
+/** One role's party: typed onto this shipment, or picked from the saved book. */
+const partyFor = (meta, role, company) =>
+  meta[`${role}Id`] === ONE_OFF_PARTY
+    ? resolveParty(meta.oneOffParties?.[role], company)
+    : resolveParty(meta[`${role}Id`] ?? meta[role], company);
+
 /**
  * Everything a document needs, assembled once.
  *
@@ -627,9 +634,9 @@ export const buildExportContext = ({
     /* Parties, resolved once. The shipper falls back to the company profile,
        because on almost every shipment the two are the same and making the user
        enter their own details twice is a needless step. */
-    shipper: resolveParty(m.shipperId ?? m.shipper, company) || company || null,
-    consignee: resolveParty(m.consigneeId ?? m.consignee, company),
-    notify: resolveParty(m.notifyId ?? m.notify, company),
+    shipper: partyFor(m, 'shipper', company) || company || null,
+    consignee: partyFor(m, 'consignee', company),
+    notify: partyFor(m, 'notify', company),
 
     billed: billedFigure(freight),
     freightPairs: buildFreightPairs(freight),
