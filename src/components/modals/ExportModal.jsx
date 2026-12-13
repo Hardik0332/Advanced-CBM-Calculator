@@ -9,10 +9,20 @@
  * Every export is async — the libraries load on demand — so this owns the busy
  * state and reports what was written, including warnings the exporters raise
  * (a font that cannot render a script, an invoice with no prices).
+ *
+ * Download is not the only destination. `onEmail` hands the same document selection
+ * to `EmailShareModal`, which builds the files in memory instead of saving them.
  */
 import { useState, useMemo } from 'react';
 import Modal from '../ui/Modal';
-import { ExcelIcon, PdfIcon, FileDocIcon, WarningIcon, CheckCircleIcon } from '../icons/Icons';
+import {
+  ExcelIcon,
+  PdfIcon,
+  FileDocIcon,
+  WarningIcon,
+  CheckCircleIcon,
+  MailIcon,
+} from '../icons/Icons';
 import {
   exportExcel,
   exportCSV,
@@ -89,7 +99,15 @@ const Check = ({ id, checked, onChange, label, hint, disabled, disabledNote }) =
   </label>
 );
 
-const ExportModal = ({ isOpen, onClose, exportArgs, hasPrices, hasProducts, hasRawData }) => {
+const ExportModal = ({
+  isOpen,
+  onClose,
+  onEmail,
+  exportArgs,
+  hasPrices,
+  hasProducts,
+  hasRawData,
+}) => {
   const [format, setFormat] = useState('pdf');
   const [documents, setDocuments] = useState(defaultDocumentSelection);
   const [combined, setCombined] = useState(true);
@@ -162,7 +180,7 @@ const ExportModal = ({ isOpen, onClose, exportArgs, hasPrices, hasProducts, hasR
       isOpen={isOpen}
       onClose={onClose}
       title="Export"
-      subtitle="Choose a format and what to include"
+      subtitle="Choose what to include, then download or email"
       icon={<FileDocIcon />}
       size="xl"
       sheetOnMobile
@@ -369,6 +387,24 @@ const ExportModal = ({ isOpen, onClose, exportArgs, hasPrices, hasProducts, hasR
           >
             {result ? 'Done' : 'Cancel'}
           </button>
+
+          {/* Email is offered alongside Download, not instead of it: the documents
+              are the same, only the destination differs. PDF-only because an .eml
+              attachment of a CSV table is not a thing anyone asks for — and the
+              email panel carries the document selection across so the choice made
+              here is not made twice. */}
+          {onEmail && format === 'pdf' && (
+            <button
+              type="button"
+              onClick={() => onEmail(documents, combined)}
+              disabled={selectedDocCount === 0 || busy}
+              title="Email these documents"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-accent-700 dark:text-accent-200 bg-accent-50 dark:bg-accent-900/25 border border-accent-200 dark:border-accent-700 hover:bg-accent-100 dark:hover:bg-accent-900/40 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <MailIcon /> Email
+            </button>
+          )}
+
           <button
             type="button"
             onClick={run}
@@ -378,11 +414,11 @@ const ExportModal = ({ isOpen, onClose, exportArgs, hasPrices, hasProducts, hasR
             {busy
               ? 'Generating…'
               : format === 'pdf'
-                ? `Export ${selectedDocCount || ''} document${selectedDocCount === 1 ? '' : 's'}`.replace(
+                ? `Download ${selectedDocCount || ''} document${selectedDocCount === 1 ? '' : 's'}`.replace(
                     '  ',
                     ' '
                   )
-                : `Export ${format === 'excel' ? 'workbook' : 'CSV'}`}
+                : `Download ${format === 'excel' ? 'workbook' : 'CSV'}`}
           </button>
         </div>
 

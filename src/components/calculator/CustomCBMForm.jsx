@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback, useRef, memo } from 'react';
 import FormInput from '../ui/FormInput';
 import { PlusIcon, WarningIcon } from '../icons/Icons';
 import { fmtCBM } from '../../utils/calculations';
+import { useShortcut } from '../../hooks/useKeyboardShortcuts';
 
 /* ─── small helpers ────────────────────────────────────────────────────────── */
 
@@ -28,6 +29,9 @@ const CustomCBMForm = memo(({
   dismissUnitSwitch,
   previewCBM,
   canAdd,
+  isEditingItem = false,
+  cancelItemEdit,
+  formLoads = 0,
   handleAddToShipment,
   handleAddToDirectory,
   products = [],
@@ -38,6 +42,15 @@ const CustomCBMForm = memo(({
   const [packMode, setPackMode]       = useState('single');  // 'single' | 'multiple'
   const [innerPackQty, setInnerPackQty] = useState('');
   const [masterPackQty, setMasterPackQty] = useState('');
+  /* A product or line just loaded into the form brings its own pack size. Quantities
+     left over in Multi-Tier would override it on save — a pack of 10 became 50. */
+  const [seenLoads, setSeenLoads] = useState(formLoads);
+  if (seenLoads !== formLoads) {
+    setSeenLoads(formLoads);
+    setPackMode('single');
+    setInnerPackQty('');
+    setMasterPackQty('');
+  }
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   // Index of the keyboard-highlighted suggestion (-1 = none)
   const [highlightIdx, setHighlightIdx] = useState(-1);
@@ -73,6 +86,12 @@ const CustomCBMForm = memo(({
       setMasterPackQty('');
     }
   }, [packMode, multiTotal, handleAddToShipment]);
+
+  useShortcut(['mod+enter'], () => {
+    if (!canAdd) return;
+    handleAdd();
+    inputRef.current?.focus(); // ready for the next item
+  });
 
   /**
    * Local wrapper for adding to the product directory.
@@ -223,7 +242,7 @@ const CustomCBMForm = memo(({
             </svg>
           </div>
           <h2 className="text-base font-bold text-surface-800 dark:text-surface-50 truncate">
-            Custom CBM Entry
+            {isEditingItem ? 'Edit Shipment Item' : 'Custom CBM Entry'}
           </h2>
         </div>
 
@@ -685,9 +704,19 @@ const CustomCBMForm = memo(({
                 : 'bg-surface-100 dark:bg-surface-700 text-surface-500 dark:text-surface-300 cursor-not-allowed border border-surface-200 dark:border-surface-700'
               }`}
           >
-            <PlusIcon /> Add to Shipment
+            {isEditingItem ? 'Update Item' : <><PlusIcon /> Add to Shipment</>}
           </button>
 
+          {isEditingItem ? (
+            <button
+              id="cancel-edit-btn"
+              type="button"
+              onClick={cancelItemEdit}
+              className="w-full max-w-full py-2.5 px-4 rounded-xl font-bold text-sm flex items-center justify-center bg-white dark:bg-surface-800 text-surface-700 dark:text-surface-200 border border-surface-200 dark:border-surface-700 hover:bg-surface-50 dark:hover:bg-surface-700 active:scale-[0.98]"
+            >
+              Cancel Edit
+            </button>
+          ) : (
           <button
             id="add-to-directory-btn"
             onClick={handleAddToDir}
@@ -700,6 +729,7 @@ const CustomCBMForm = memo(({
           >
             <PlusIcon /> Add to Product Directory
           </button>
+          )}
         </div>
       </div>
     </section>

@@ -9,9 +9,10 @@
  * Stored under `cbm-company`, separate from shipment state, because a profile
  * outlives any individual shipment and must survive "clear shipment".
  */
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { STORAGE_KEYS, readJSON, writeJSON } from '../utils/storage';
-import { normalizeCompany, wrap, unwrap } from '../utils/schema';
+import { useState, useCallback, useRef, useMemo } from 'react';
+import { useAutosave } from './useAutosave';
+import { STORAGE_KEYS, readPersisted, writeJSON } from '../utils/storage';
+import { isCompanyIntact, normalizeCompany, wrap, unwrap } from '../utils/schema';
 
 /** A blank party, so the UI always has a shape to spread. */
 export const EMPTY_PARTY = {
@@ -51,7 +52,7 @@ export const INCOTERMS = [
 
 /** Load + normalise the persisted profile. */
 const loadCompany = () => {
-  const { data } = unwrap(readJSON(STORAGE_KEYS.company));
+  const { data } = unwrap(readPersisted(STORAGE_KEYS.company, isCompanyIntact));
   return normalizeCompany(data);
 };
 
@@ -139,19 +140,16 @@ export function useCompanyProfile(onStorageError = null) {
 
   /* Debounced persist, matching the pattern `useShipment` already uses — a profile
      is edited by typing, and writing on every keystroke is wasteful. */
-  const timerRef = useRef(null);
   const errorRef = useRef(false);
-  useEffect(() => {
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
+  useAutosave(
+    useCallback(() => {
       const res = writeJSON(STORAGE_KEYS.company, wrap(company));
       if (!res.ok && !errorRef.current) {
         errorRef.current = true;
         onStorageError?.();
       }
-    }, 500);
-    return () => clearTimeout(timerRef.current);
-  }, [company, onStorageError]);
+    }, [company, onStorageError])
+  );
 
   /** Patch one top-level field. */
   const updateCompany = useCallback((field, value) => {

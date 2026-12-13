@@ -31,6 +31,11 @@ const CBM_TOLERANCE = 0.03;
    someone is shipping a 4 mm box. The ceiling is 12 m — longer than a 40' container. */
 const MIN_PLAUSIBLE_CM = 1;
 const MAX_PLAUSIBLE_CM = 1200;
+/* Above this *median* side the stated unit is worth questioning even though it is
+   physically possible. One long crate is fine; a file whose typical side exceeds 1.5 m
+   is almost always millimetres. Without it a 600×400×300 mm carton passed as cm —
+   72 m³ instead of 0.072 — with no hint at all. */
+const SUSPECT_CM = 150;
 
 const median = (arr) => {
   if (arr.length === 0) return 0;
@@ -45,18 +50,21 @@ const median = (arr) => {
  * @param {object[]} rows
  * @param {object} mapping - Field → column header.
  * @param {object} [locales] - Column → decimal convention.
+ * @param {(row: object) => {length: number, width: number, height: number}|null} [readDims]
+ *   Reads a row's dimensions when they share one column; L/W/H columns are used otherwise.
  * @returns {Array<{ l: number, w: number, h: number, cbm: number|null }>}
  */
-const collectSamples = (rows, mapping, locales = {}) => {
+const collectSamples = (rows, mapping, locales = {}, readDims = null) => {
   const out = [];
   const opt = (col) => (col && locales[col] ? { locale: locales[col] } : undefined);
   const lCol = mapping?.length, wCol = mapping?.width, hCol = mapping?.height;
-  if (!lCol || !wCol || !hCol) return out;
+  if (!readDims && (!lCol || !wCol || !hCol)) return out;
 
   for (const row of (rows || []).slice(0, SAMPLE_SIZE)) {
-    const l = parseFlexibleNumber(row?.[lCol], opt(lCol));
-    const w = parseFlexibleNumber(row?.[wCol], opt(wCol));
-    const h = parseFlexibleNumber(row?.[hCol], opt(hCol));
+    const dims = readDims ? readDims(row) : null;
+    const l = readDims ? dims?.length : parseFlexibleNumber(row?.[lCol], opt(lCol));
+    const w = readDims ? dims?.width : parseFlexibleNumber(row?.[wCol], opt(wCol));
+    const h = readDims ? dims?.height : parseFlexibleNumber(row?.[hCol], opt(hCol));
     if (!l || !w || !h || l <= 0 || w <= 0 || h <= 0) continue;
     const cbmRaw = mapping?.cbm
       ? parseFlexibleNumber(row?.[mapping.cbm], opt(mapping.cbm))
@@ -119,6 +127,7 @@ const plausibility = (samples, unit) => {
  * @param {object} mapping - Field → column header mapping.
  * @param {string} statedUnit - What the user currently has selected.
  * @param {object} [locales] - Column → decimal convention.
+ * @param {Function} [readDims] - See collectSamples; for a combined-dimension column.
  * @returns {{
  *   suggested: string|null,   // null when the stated unit looks fine or evidence is weak
  *   confidence: 'high'|'medium'|'low',
@@ -126,10 +135,12 @@ const plausibility = (samples, unit) => {
  *   evidence: object,
  * }}
  */
-export const inferDimensionUnit = (rows, mapping, statedUnit = 'cm', locales = {}) => {
+export const inferDimensionUnit = (
+  rows, mapping, statedUnit = 'cm', locales = {}, readDims = null
+) => {
   const none = { suggested: null, confidence: 'low', reason: '', evidence: {} };
 
-  const samples = collectSamples(rows, mapping, locales);
+  const samples = collectSamples(rows, mapping, locales, readDims);
   if (samples.length < 3) {
     return { ...none, reason: 'Not enough dimension data to check.' };
   }
@@ -170,7 +181,7 @@ export const inferDimensionUnit = (rows, mapping, statedUnit = 'cm', locales = {
 
   /* ── Signal 2: magnitude plausibility ── */
   const stated = plausibility(samples, statedUnit);
-  if (stated.plausible) {
+  if (stated.plausible && stated.medianCm <= SUSPECT_CM) {
     return {
       ...none,
       reason: `Median side is ${stated.medianCm.toFixed(1)} cm as ${statedUnit} — plausible.`,

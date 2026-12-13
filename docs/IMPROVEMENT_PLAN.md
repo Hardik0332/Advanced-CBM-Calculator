@@ -372,7 +372,8 @@ Result: first paint fetches the entry (238 kB), React (190 kB) and the runtime (
    the PDF straight to Gmail/Mail/WhatsApp. Swallow `AbortError`; fall through on `NotAllowedError`.
 2. **`.eml` download** — build an RFC 822 message with the PDF as a base64 MIME part. Opening it
    launches Outlook / Apple Mail / Thunderbird **with the attachment already attached**. This is the
-   desktop primary; it needs no service, no key, and works offline.
+   desktop primary; it needs no service, no key, and works offline. *(Caveat found in testing: new
+   Outlook reads the message and refuses the attachment — see `X-Unsent` below.)*
 3. **`mailto:` draft + PDF download** — universal fallback. Body capped ≈1800 chars for client URL
    limits; toast explains the one manual attach step.
 
@@ -380,6 +381,101 @@ Result: first paint fetches the entry (238 kB), React (190 kB) and the runtime (
 pre-filled editable body from `buildMailBody(ctx)` (totals, chargeable weight, container plan, first
 20 items + "…and N more"), document picker, and **Copy summary to clipboard** — which works
 everywhere including Gmail web and Outlook Web.
+
+**Implementation note — five things the plan did not anticipate.**
+
+- **The exporters had to learn to *not* save.** `exportPDF` / `exportExcel` gained
+  `output: 'download' | 'blob'`; `download` stays the default and keeps calling `doc.save()` and
+  `XLSX.writeFile()`, so the existing render tests never notice. Email needs the bytes, not a file
+  in the Downloads folder, and `artifacts: [{ filename, mime, blob }]` is what both `.eml` MIME
+  parts and `navigator.share({ files })` are built from. Without this there is nothing to attach.
+- **Sharing is two taps, not one.** `navigator.share()` needs transient activation, and rendering a
+  PDF means loading jsPDF and awaiting it — which spends the gesture that got us there and earns a
+  `NotAllowedError` on iOS. So the share tier prepares on the first press and shares on the second.
+  That is also the only point at which the file name and size can be shown before anything leaves
+  the browser, so the constraint bought a feature.
+- **The cap is on the URL, not the body, and the line break is CRLF.** "≈1800 chars of body" is not
+  measurable up front: percent-encoding is not a fixed ratio, and the recipient list is inside the
+  same URL. `buildMailtoUrl` binary-searches the body against a 1900-char *whole-URL* budget — the
+  real limit is the Windows `ShellExecute` command line, not the browser. When even the truncation
+  notice will not fit, it sheds in order of what the recipient can least afford to lose: body, then
+  subject, then Cc, reporting each in `dropped` so the toast can say what went. `to` is never shed —
+  a mailto with no recipient is not a smaller draft, it is a different one. The first attempt got
+  this wrong in a way worth recording: the bare fallback was `build('')`, which still carried the
+  subject and the Cc list, so a long subject returned a URL *over* the cap while reporting
+  `truncated: true` — precisely the silent truncation the cap exists to prevent. Separately, RFC 6068
+  wants `%0D%0A` for a body line break; `encodeURIComponent` on a JS newline gives bare `%0A`, and
+  Outlook renders the entire summary as one run-on line when it gets one. `share.test.js` caught
+  both. `dropped` then had to reach the user, which took a second pass: the modal's note still read
+  "the summary was shortened" no matter which fields had gone, so `mailtoNote` now names them —
+  and a shortened body reports `dropped: []` rather than `['body']`, because the text is in front of
+  the user and claiming it vanished would be its own lie. The note lives in `share.js`, beside the
+  ladder, so whoever adds a rung sees that it needs wording; the eslint `react-refresh` rule
+  independently forbids exporting it from the component file, which pointed the same way.
+- **A header is 7-bit and 998 characters, and both limits are reachable from the UI.** Two defects
+  found by asking "what does a real user type into this?" rather than by a failing test. First,
+  `exportFileName` builds the attachment name from the user-typed PO number and strips only the
+  characters *Windows* forbids in a path — so `packing-list_TEKLİF-Ünal_2026-08-22.pdf` reaches
+  `Content-Disposition`, where raw 8-bit bytes are illegal and arrive as mojibake or as an
+  attachment with no name. Fixed with RFC 2231: an ASCII `filename="…"` for old clients plus
+  `filename*=UTF-8''…` percent-encoded, escaping `*`, `'` and the parens that `encodeURIComponent`
+  leaves alone. Second, `parseRecipients` deliberately accepts a column pasted out of a spreadsheet,
+  and thirty addresses is a ~1200-character `To:` — past RFC 5322's hard limit, where a relay may
+  reject or cut the line. `foldHeader` breaks at the commas only, never inside an addr-spec and
+  never inside an encoded-word, and the tests assert the unfolded header is byte-identical to the
+  addresses it was given.
+- **`X-Unsent: 1` is a request, not a guarantee.** Classic Outlook opens the `.eml` as an editable
+  draft ready to send. Apple Mail and Thunderbird open it read-only, so sending it on means Forward
+  or "Edit as new". The status message says exactly that rather than claiming a draft is waiting.
+- **New Outlook parses the message and then loses the file, and no message can fix that.** Found in
+  manual testing (step 6), not by a test: the client Windows 11 now ships by default uploads
+  attachments to its server instead of attaching a local file, so it opens the compose window with
+  the subject, the body and the *correct* filename — Turkish `İ`/`Ü` intact, which proves it read the
+  `filename*=UTF-8''` parameter — and an error where the attachment should be. The `.eml` was
+  verified byte-exact against the source blob first, so this is the client's step, not ours. Two
+  consequences: the note had to stop saying "Outlook" unqualified (`emlNote`, beside `buildEml`, for
+  the same reason `mailtoNote` sits beside the shed ladder), and the tier had to stop dead-ending —
+  it downloaded only the `.eml`, so a refused attachment left nothing on disk to attach by hand.
+  The status block now offers the documents on a button. A button rather than a second download for
+  everyone, because the blobs are already in memory and most clients do attach; and the artifacts
+  ride on the status object rather than being read back off `prepared`, so changing the document
+  selection afterwards cannot swap the files out from under the note or make the button vanish while
+  the note is still telling the user to press it.
+
+`EmailShareModal` also carries no synchronising effects: the form is a child mounted only while the
+panel is open (unmounting *is* the reset, which also fixes reading a stale document selection from
+the export panel), and subject, body, delivery tier and the prepared attachment are each an
+override-or-auto pair — `subjectEdit ?? autoSubject`, `bundle?.signature === signature ? bundle
+: null` — rather than a value an effect copies into state. `react-hooks/set-state-in-effect` flags
+the alternative, and it is right to: changing the document selection after preparing must not mail
+the previous set of PDFs, and a signature comparison says so without clearing state behind the user.
+
+**What the tests cover, and the two things deliberately left out.** `output: 'blob'` had no test at
+all when it was written, which meant the entire email feature rested on a code path nothing had run.
+`exportRender.test.js` now drives it for all three exporters — asserting the artifact shape, that
+`doc.save` / `XLSX.writeFile` are *not* called, and that the bytes are a real document (`%PDF-`, and
+`PK` for the xlsx zip container) — and then takes a genuine jsPDF blob the whole way through
+`artifactsToParts` → `buildEml` → base64 → 76-character wrapping and decodes it back, asserting it
+is byte-for-byte the original. That is the automated half of the manual verification step below: an
+off-by-one in the chunked base64 or a stray newline in the wrapping yields a file Outlook calls a
+damaged attachment while every layer in isolation still passes. `EmailShareModal.test.jsx` server-
+renders the panel the way the other component tests do, which is the only seam that checks the
+derived state produces the right *first* render — prefilled recipient, derived subject and body,
+the withdrawn share tier, the primary button naming what will actually happen. `mailtoNote` is
+tested against `buildMailtoUrl`'s real output rather than a hand-written `dropped` array, and the
+assertion is the invariant rather than the rung: every field the ladder sheds must be named. The
+first version of that test hard-coded the three-field case and failed, correctly — with a short Cc
+address the second rung already fits, so the ladder stops there.
+
+Left out on purpose: **Excel and CSV are not offered as email attachments.** Both grew a working
+`output: 'blob'` path (a Blob is the natural product of `XLSX.write(…, {type:'array'})`, so it was
+cheaper to build than to omit) and both are tested, but `ExportModal` gates the Email button on
+`format === 'pdf'`. Phase 4 specifies a document suite for a buyer, and a buyer wants a PDF; wiring
+a spreadsheet in would be scope this phase did not ask for. **And there is no interaction test** —
+clicking Prepare, the two-tap share, the `NotAllowedError` fallback are all unreachable without
+jsdom and `@testing-library/react`, which the Verification section schedules as its own item rather
+than smuggling two devDependencies in here. Those paths are covered as pure functions in
+`share.test.js` and end-to-end by hand.
 
 ---
 
@@ -391,6 +487,21 @@ everywhere including Gmail web and Outlook Web.
 header: name + item count + CBM, with New / Duplicate / Rename / Delete (undo via the existing
 `showNotice` pattern). Soft cap ~50 with a quota warning. `useShipment` keeps its current public
 API so `App.jsx` wiring barely changes.
+
+**Implementation note.** Done. The pure operations are in `utils/shipmentStore.js`; the hook only
+holds state and persists. Four decisions worth knowing:
+
+- **Changes are addressed by shipment id, never "the active one".** An Undo pressed after switching
+  would otherwise put the item into whichever shipment happened to be open.
+- **Two tabs merge instead of overwriting.** Each tab holds the full list, so last-save-wins would
+  delete shipments created in the other one. A `storage` event merges per shipment, newest first; a
+  tie keeps the local copy, so a field being typed into is not rewritten.
+- **A duplicate loses its invoice number and date.** Two shipments must not go out under one number.
+- **The crash screen drops only the open shipment.** It used to clear the single shipment key, which
+  now would have meant every saved shipment.
+
+The old `cbm-shipment` and `cbm-shipment-meta` keys are removed only after the new key has been
+written. The list opens in the shared `Modal` rather than a dropdown, so it works on a phone.
 
 ---
 
@@ -408,6 +519,23 @@ API so `App.jsx` wiring barely changes.
 - **README** — correct the "offline-capable" claim (true only after this phase), document exports,
   email, shortcuts, backup/restore, the storage-key table with `SCHEMA_VERSION`, and the updated
   architecture tree.
+
+**Implementation note.** Done. Backup/restore had functions since Phase 0 but no screen, so one was
+added: `BackupModal` over `utils/backup.js`. Restoring replaces rather than merges, is rolled back if
+it does not fit, stops autosave so the old data in memory cannot be written over it, and makes other
+open tabs reload for the same reason. Things learned on the way:
+
+- **CSV import was broken in every production build.** `worker: true` makes Papa Parse start a worker
+  from its own source text. Rolldown's renaming is only safe in a strict-mode module; in that worker,
+  which is not one, two functions ended up with the same name and data rows were added to the header
+  list. `npm run dev` never showed it. The worker is gone. **Check imports and exports against
+  `npm run build && npm run preview`, not only the dev server.**
+- **Autosave now also runs when the page is hidden or closed** (`useAutosave`). Applying an update
+  reloads the page, which would otherwise drop an edit made in the last half second.
+- The offline copy is 1.6 MB, SheetJS and jsPDF included. jsPDF's HTML extras are left out: the app
+  never calls them. Fonts are bundled as Latin ranges only.
+- `firebase.json` no longer answers a missing `/assets/` file with `index.html`, which an open tab
+  would have tried to run as JavaScript after a deploy.
 
 ---
 
@@ -446,7 +574,10 @@ Unicode names, mm dims mislabelled cm, combined dims, CBM-only rows, 50k-row str
    `workings` cites the 80,000 lb GVW cap. Switch back to Default → the original numbers return
    unchanged.
 6. Email: on Android/iOS confirm the native share sheet carries the PDF; on desktop confirm the
-   `.eml` opens with the attachment already attached, and that `mailto:` is the fallback.
+   `.eml` opens with the attachment already attached, and that `mailto:` is the fallback. **Done for
+   new Outlook (fails, by design of that client — recovery button added) and for mobile `.eml`
+   (Android/iOS have no `.eml` handler, so the browser shows the source; that is what the share tier
+   is for). Still open: classic Outlook / Thunderbird / Apple Mail, and the share sheet itself.**
 7. Corrupt `localStorage` (`cbm-products` → `{"x":1}`) and reload → ErrorBoundary recovery screen,
    backup downloads, reset works.
 8. `npm run build` → confirm the main chunk drops well below 1.22 MB and that xlsx/jspdf load only

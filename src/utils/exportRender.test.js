@@ -8,7 +8,7 @@
  * only surface when a document is genuinely produced.
  *
  * So these tests drive the real libraries and inspect the artefact. `doc.save` and
- * `XLSX.writeFile` are stubbed, because the assertion is "a valid document was
+ * `downloadBlob` are stubbed, because the assertion is "a valid document was
  * built", not "a file reached the disk".
  */
 import { describe, it, expect, beforeAll, vi } from 'vitest';
@@ -27,12 +27,20 @@ vi.mock('xlsx', async (importOriginal) => {
   return {
     ...actual,
     default: actual.default ?? actual,
-    writeFile: (wb, filename) => {
+    write: (wb, opts) => {
       written.workbook = wb;
-      written.filename = filename;
+      return actual.write(wb, opts);
     },
   };
 });
+
+/** The workbook download, captured instead of handed to a browser. */
+vi.mock('./export/files', async (importOriginal) => ({
+  ...(await importOriginal()),
+  downloadBlob: (blob, filename) => {
+    written.filename = filename;
+  },
+}));
 
 /** Filenames jsPDF was asked to save, captured instead of written. */
 const savedPdfs = [];
@@ -416,5 +424,303 @@ describe('CSV writes for real', () => {
   it('names the file after the table, not just the shipment', async () => {
     const { filename } = await runCsv(ctx(), { table: 'containerPlan' });
     expect(filename).toMatch(/^container-plan_PO-2026-014_\d{4}-\d{2}-\d{2}\.csv$/);
+  });
+});
+
+/* ─────────────────────────── output: 'blob' ─────────────────────────── */
+
+/**
+ * `output: 'blob'` is the mode the email panel runs in, and it is the one mode where
+ * "it produced a document" is not enough — the bytes have to leave the exporter and
+ * survive the trip into a MIME part. Nothing tested it, which meant the whole email
+ * feature rested on a code path no test had ever run.
+ */
+describe("output: 'blob' hands back bytes instead of saving", () => {
+  /** Every byte of an artifact's blob. */
+  const bytesOf = async (artifact) => new Uint8Array(await artifact.blob.arrayBuffer());
+
+  /** The first `n` bytes, as ASCII — a file's magic number. */
+  const magic = async (artifact, n) =>
+    String.fromCharCode(...(await bytesOf(artifact)).subarray(0, n));
+
+  it('returns one PDF artifact per document and never calls save', async () => {
+    const before = savedPdfs.length;
+    const result = await (await import('./export/pdf')).exportPDF(ctx(), {
+      documents: { packingList: true, shipmentSummary: true, commercialInvoice: false },
+      combined: false,
+      output: 'blob',
+    });
+
+    // The download and the blob path are mutually exclusive; nothing hit the disk.
+    expect(savedPdfs.length).toBe(before);
+    expect(result.artifacts).toHaveLength(2);
+    expect(result.files).toHaveLength(2);
+
+    for (const artifact of result.artifacts) {
+      expect(artifact.filename).toMatch(/\.pdf$/);
+      expect(artifact.mime).toBe('application/pdf');
+      expect(artifact.blob.size).toBeGreaterThan(0);
+      // A real PDF, not an empty Blob with the right label on it.
+      expect(await magic(artifact, 5)).toBe('%PDF-');
+    }
+    expect(result.artifacts.map((a) => a.filename)).toEqual(result.files);
+  });
+
+  it('returns a single artifact for a combined PDF', async () => {
+    const result = await (await import('./export/pdf')).exportPDF(ctx(), {
+      documents: { packingList: true, shipmentSummary: true, commercialInvoice: true },
+      combined: true,
+      output: 'blob',
+    });
+    expect(result.artifacts).toHaveLength(1);
+    expect(result.artifacts[0].filename).toContain('shipment-documents');
+    expect(result.pages).toBeGreaterThanOrEqual(3);
+  });
+
+  it('still reports warnings alongside the bytes', async () => {
+    const result = await (await import('./export/pdf')).exportPDF(
+      ctx({ shipment: [{ ...items[0], name: 'हिन्दी उत्पाद' }] }),
+      {
+        documents: { packingList: true, shipmentSummary: false, commercialInvoice: false },
+        combined: false,
+        output: 'blob',
+      }
+    );
+    expect(result.artifacts).toHaveLength(1);
+    expect(result.warnings.join(' ')).toMatch(/Devanagari/);
+  });
+
+  it('returns no artifacts in download mode', async () => {
+    const result = await (await import('./export/pdf')).exportPDF(ctx(), {
+      documents: { packingList: true, shipmentSummary: false, commercialInvoice: false },
+      combined: false,
+    });
+    expect(result.artifacts).toEqual([]);
+  });
+
+  it('hands back a workbook blob without downloading it', async () => {
+    written.workbook = null;
+    written.filename = null;
+    const result = await (await import('./export/excel')).exportExcel(ctx(), { output: 'blob' });
+
+    expect(written.filename).toBeNull();
+    expect(result.artifacts).toHaveLength(1);
+    const [artifact] = result.artifacts;
+    expect(artifact.filename).toBe(result.filename);
+    expect(artifact.mime).toContain('spreadsheetml');
+    // .xlsx is a zip container, so the bytes start with the local file header.
+    expect(await magic(artifact, 2)).toBe('PK');
+  });
+
+  it('hands back a CSV blob without touching the DOM', async () => {
+    /* No `downloadText` stub here on purpose: the blob path must not reach it. In a
+       Node environment it would throw on `document`, so this test would fail loudly
+       if the branch ever regressed into calling it. */
+    const result = await (await import('./export/csv')).exportCSV(ctx(), { output: 'blob' });
+
+    expect(result.artifacts).toHaveLength(1);
+    const [artifact] = result.artifacts;
+    expect(artifact.mime).toContain('text/csv');
+
+    /* Asserted on the bytes, not on `blob.text()`: that method performs a UTF-8
+       *decode*, which by spec discards a leading BOM — so it would report success
+       whether the BOM was written or not. The bytes are what Excel reads. */
+    const bytes = await bytesOf(artifact);
+    expect(Array.from(bytes.subarray(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    expect(await artifact.blob.text()).toContain('Steel Bracket');
+  });
+});
+
+/* ──────────────────── The whole attachment round trip ──────────────────── */
+
+/**
+ * Real jsPDF bytes all the way into a `.eml` and back out again.
+ *
+ * `share.test.js` covers the MIME layer with a stand-in string for the PDF, which is
+ * the right unit test and cannot catch the one thing that matters most here: whether
+ * a genuine 40 kB binary survives `output('blob')` → `arrayBuffer` → base64 → 76
+ * character wrapping → decode without losing or gaining a byte. An off-by-one in the
+ * chunked base64 or a stray newline in the wrapping produces a file Outlook shows as
+ * a damaged attachment, and every layer in isolation still passes.
+ *
+ * This is the automated half of the plan's manual verification step.
+ */
+describe('PDF bytes survive the trip into a .eml', () => {
+  /** Decode a base64 payload back to bytes. */
+  const fromBase64 = (b64) => {
+    const binary = atob(b64);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+    return out;
+  };
+
+  /** Pull the base64 payload of the first attachment part out of a raw message. */
+  const attachmentPayload = (eml) => {
+    const at = eml.indexOf('Content-Disposition: attachment');
+    const part = eml.slice(at);
+    return part.slice(part.indexOf('\r\n\r\n') + 4).split('\r\n--')[0];
+  };
+
+  it('reproduces the exact PDF bytes after base64 and MIME wrapping', async () => {
+    const { artifactsToParts, buildEml } = await import('./share');
+    const result = await (await import('./export/pdf')).exportPDF(ctx(), {
+      documents: { packingList: true, shipmentSummary: false, commercialInvoice: false },
+      combined: false,
+      output: 'blob',
+    });
+
+    const original = new Uint8Array(await result.artifacts[0].blob.arrayBuffer());
+    // Large enough for the chunked base64 to actually chunk.
+    expect(original.length).toBeGreaterThan(1000);
+
+    const parts = await artifactsToParts(result.artifacts);
+    const eml = buildEml({
+      from: { name: 'Acme Exports', address: 'ops@acme.test' },
+      to: ['buyer@example.com'],
+      subject: 'Packing List — PO-2026-014',
+      body: 'Total CBM: 1.08',
+      attachments: parts,
+      date: new Date(2026, 7, 22, 14, 30, 0),
+      boundary: '----=_ROUNDTRIP',
+    });
+
+    const decoded = fromBase64(attachmentPayload(eml).replace(/\r\n/g, ''));
+    expect(decoded.length).toBe(original.length);
+    expect(String.fromCharCode(...decoded.subarray(0, 5))).toBe('%PDF-');
+    // Byte for byte, not just the same length.
+    expect(Array.from(decoded)).toEqual(Array.from(original));
+  });
+
+  it('wraps a real payload to 76 characters and closes the multipart', async () => {
+    const { artifactsToParts, buildEml } = await import('./share');
+    const result = await (await import('./export/pdf')).exportPDF(ctx(), {
+      documents: { packingList: true, shipmentSummary: false, commercialInvoice: false },
+      combined: false,
+      output: 'blob',
+    });
+
+    const eml = buildEml({
+      to: ['buyer@example.com'],
+      subject: 'Packing List',
+      body: 'figures',
+      attachments: await artifactsToParts(result.artifacts),
+      boundary: '----=_ROUNDTRIP',
+    });
+
+    const lines = attachmentPayload(eml).split('\r\n');
+    expect(lines.length).toBeGreaterThan(20);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(76);
+    expect(eml.endsWith('------=_ROUNDTRIP--\r\n')).toBe(true);
+    expect(eml).toContain(`filename="${result.artifacts[0].filename}"`);
+  });
+
+  it('carries all three documents as separate parts', async () => {
+    const { artifactsToParts, buildEml } = await import('./share');
+    const result = await (await import('./export/pdf')).exportPDF(ctx(), {
+      documents: { packingList: true, shipmentSummary: true, commercialInvoice: true },
+      combined: false,
+      output: 'blob',
+    });
+
+    const eml = buildEml({
+      to: ['buyer@example.com'],
+      subject: 'Shipment documents',
+      body: 'figures',
+      attachments: await artifactsToParts(result.artifacts),
+      boundary: '----=_ROUNDTRIP',
+    });
+
+    expect(eml.match(/Content-Disposition: attachment/g)).toHaveLength(3);
+    for (const name of result.files) expect(eml).toContain(`filename="${name}"`);
+  });
+
+  it('takes its MIME type from the artifact, not a guess at the extension', async () => {
+    const { artifactsToParts } = await import('./share');
+    const result = await (await import('./export/excel')).exportExcel(ctx(), { output: 'blob' });
+    const [part] = await artifactsToParts(result.artifacts);
+    expect(part.mime).toContain('spreadsheetml');
+    expect(part.base64.length).toBeGreaterThan(100);
+  });
+});
+
+describe('combined PDF footers', () => {
+  it('stamps each page once, numbered within its own document', async () => {
+    const { artifacts, pages } = await (await import('./export/pdf')).exportPDF(ctx(), {
+      documents: { packingList: true, shipmentSummary: true, commercialInvoice: true },
+      output: 'blob',
+    });
+    const pdf = await artifacts[0].blob.text();
+    const footers = pdf.match(/Page \d+ of \d+/g);
+    expect(footers).toHaveLength(pages);
+    // Every document starts again at page 1.
+    expect(footers.filter((f) => f.startsWith('Page 1 of'))).toHaveLength(3);
+  });
+});
+
+describe('invoice currency', () => {
+  const priced = (currency, defaultCurrency) =>
+    ctx({ meta: { currency }, company: { ...company, defaultCurrency } });
+
+  it('falls back to the company default, as the panel promises', () => {
+    const c = priced('', 'EUR');
+    expect(c.invoiceTotals.currency).toBe('EUR');
+    expect(Object.fromEntries(c.tradePairs).Currency).toBe('EUR');
+  });
+  it('lets the shipment override it, and ends at USD', () => {
+    expect(priced('GBP', 'EUR').invoiceTotals.currency).toBe('GBP');
+    expect(ctx({ company: null }).invoiceTotals.currency).toBe('USD');
+  });
+});
+
+describe('Excel frozen headers', () => {
+  it('freezes the table sheets in the file itself, and leaves it readable', async () => {
+    const { artifacts } = await (await import('./export/excel')).exportExcel(ctx(), { output: 'blob' });
+    const XLSX = await import('xlsx');
+    const bytes = new Uint8Array(await artifacts[0].blob.arrayBuffer());
+
+    const zip = XLSX.CFB.read(bytes, { type: 'array' });
+    const view = (n) =>
+      new TextDecoder()
+        .decode(Uint8Array.from(XLSX.CFB.find(zip, `/xl/worksheets/sheet${n}.xml`).content))
+        .match(/<sheetViews>.*<\/sheetViews>/)[0];
+    expect(view(1)).not.toContain('<pane'); // Summary has no header row
+    expect(view(2)).toContain('state="frozen"');
+    expect(view(3)).toContain('state="frozen"');
+
+    const back = XLSX.read(bytes, { type: 'array' });
+    expect(back.SheetNames).toEqual(['Summary', 'Packing List', 'Item Breakdown', 'Container Plan']);
+    expect(XLSX.utils.sheet_to_json(back.Sheets['Packing List'])[0].Description).toBe(items[0].name);
+  });
+});
+
+describe('fitLogo', () => {
+  it('keeps the proportions inside the box', async () => {
+    const { fitLogo } = await import('./export/pdf/layout');
+    expect(fitLogo({ width: 400, height: 100 })).toEqual({ width: 40, height: 10 });
+    expect(fitLogo({ width: 100, height: 100 })).toEqual({ width: 16, height: 16 });
+    expect(fitLogo({ width: 50, height: 200 })).toEqual({ width: 4, height: 16 });
+  });
+});
+
+describe('packing list notes', () => {
+  /** The packing list's printed text. jsPDF writes each line as a plain `(…) Tj`. */
+  const printed = async (notes) => {
+    const { artifacts } = await (await import('./export/pdf')).exportPDF(ctx({ meta: { notes } }), {
+      documents: { packingList: true, shipmentSummary: false, commercialInvoice: false },
+      output: 'blob',
+    });
+    return artifacts[0].blob.text();
+  };
+
+  it('prints notes beside the declaration, not instead of it', async () => {
+    const text = await printed('Fragile, keep dry');
+    expect(text).toContain('NOTES');
+    expect(text).toContain('Fragile, keep dry');
+    expect(text).toContain('We hereby certify');
+  });
+  it('leaves the section out when there are none', async () => {
+    const text = await printed('');
+    expect(text).not.toContain('NOTES');
+    expect(text).toContain('We hereby certify');
   });
 });

@@ -16,11 +16,17 @@ import ManualAddModal from './components/modals/ManualAddModal';
 import ImportWizardModal from './components/modals/ImportWizardModal';
 import ProductSummaryModal from './components/modals/ProductSummaryModal';
 import CompanyProfileModal from './components/modals/CompanyProfileModal';
+import ShortcutsModal from './components/modals/ShortcutsModal';
+import BackupModal from './components/modals/BackupModal';
 import NoticeToast from './components/ui/NoticeToast';
+import AppUpdate from './components/ui/AppUpdate';
+import { useShortcut } from './hooks/useKeyboardShortcuts';
 
 function App() {
   const [summaryData, setSummaryData] = useState(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
   const { mode, setTheme } = useTheme();
   const {
     // Product directory
@@ -49,6 +55,14 @@ function App() {
     dismissUnitSwitch,
     previewCBM,
     canAdd,
+    editingItemId,
+    cancelItemEdit,
+    formLoads,
+
+    // Saved shipments
+    shipments,
+    activeShipmentId,
+    shipmentActions,
 
     // Shipment
     shipment,
@@ -124,14 +138,22 @@ function App() {
   const handleOpenProfile   = useCallback(() => setProfileOpen(true), []);
   const handleCloseProfile  = useCallback(() => setProfileOpen(false), []);
 
+  useShortcut(['mod+i'], () => setImportOpen(true));
+  useShortcut(['?'], () => setShortcutsOpen(true));
+  // The search box is only there once the directory has products.
+  useShortcut(['/', 'mod+k'], () => document.getElementById('product-search')?.focus());
+
   return (
     <div className="min-h-screen bg-surface-50 dark:bg-surface-900">
       {/* ── Notice / undo toast ── */}
       <NoticeToast notice={notice} onDismiss={dismissNotice} />
+      <AppUpdate />
 
       <div className="relative z-10 max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
         {/* ── HEADER ── */}
-        <Header mode={mode} setTheme={setTheme} onOpenProfile={handleOpenProfile} />
+        <Header mode={mode} setTheme={setTheme} onOpenProfile={handleOpenProfile}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          onOpenBackup={() => setBackupOpen(true)} />
 
         {/* ── MAIN GRID ── */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
@@ -144,6 +166,9 @@ function App() {
             dismissUnitSwitch={dismissUnitSwitch}
             previewCBM={previewCBM}
             canAdd={canAdd}
+            isEditingItem={Boolean(editingItemId)}
+            cancelItemEdit={cancelItemEdit}
+            formLoads={formLoads}
             handleAddToShipment={handleAddToShipment}
             handleAddToDirectory={handleAddToDirectory}
             products={products}
@@ -153,8 +178,12 @@ function App() {
 
           {/* Middle: Active Shipment */}
           <ActiveShipment
+            shipments={shipments}
+            activeShipmentId={activeShipmentId}
+            shipmentActions={shipmentActions}
             shipment={shipment}
             flashId={flashId}
+            editingItemId={editingItemId}
             poNumber={poNumber}
             setPoNumber={setPoNumber}
             containerType={containerType}
@@ -245,6 +274,8 @@ function App() {
         setLogoFromFile={setLogoFromFile}
         clearLogo={clearLogo}
       />
+      <BackupModal isOpen={backupOpen} onClose={() => setBackupOpen(false)} />
+      <ShortcutsModal isOpen={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

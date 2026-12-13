@@ -14,14 +14,14 @@
  *   Directory        — the product catalog
  *   Raw Import Data  — the user's original columns, straight from IndexedDB
  *
- * SheetJS features are applied **defensively**. `!freeze`, `!autofilter`, `!merges`
+ * SheetJS features are applied **defensively**. Frozen headers, `!autofilter`, `!merges`
  * and per-cell `z` formats are all build-dependent, and the app pins SheetJS from
  * a tarball URL rather than a semver range. Every one is wrapped so an unsupported
  * property degrades to a plain-but-correct sheet instead of throwing mid-export and
  * losing the user their document.
  */
 import { projectRows, pruneEmptyColumns, PACKING_LIST_COLUMNS, ITEM_BREAKDOWN_COLUMNS } from './rows';
-import { exportFileName } from './files';
+import { downloadBlob, exportFileName, MIME } from './files';
 import { defaultSheetSelection } from './catalog';
 
 /**
@@ -69,13 +69,43 @@ const applyNumberFormats = (XLSX, ws, columns, rowCount, startRow = 1) => {
   });
 };
 
-/** Freeze the header row, so scrolling a 500-line packing list stays legible. */
-const freezeHeader = (ws) => {
+/** Sheets whose header row stays put while scrolling — applied by `withFrozenHeaders`. */
+const frozenSheets = new WeakSet();
+const freezeHeader = (ws) => frozenSheets.add(ws);
+
+const FROZEN_VIEW =
+  '<sheetView workbookViewId="0">' +
+  '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' +
+  '<selection pane="bottomLeft"/></sheetView>';
+
+/**
+ * Freeze the header rows in a written workbook.
+ *
+ * The community build of SheetJS has no freeze setting: it ignored the `!freeze` this
+ * module used to set and wrote a plain view. An .xlsx is a zip of XML, and SheetJS ships
+ * the zip reader, so the view element is replaced in the finished bytes instead.
+ *
+ * @param {object} XLSX
+ * @param {object} wb - The workbook `bytes` was written from.
+ * @param {ArrayBuffer} bytes
+ * @returns {ArrayBuffer|Uint8Array} The input unchanged if anything goes wrong.
+ */
+const withFrozenHeaders = (XLSX, wb, bytes) => {
+  let out = bytes;
   tryFeature(() => {
-    ws['!freeze'] = { xSplit: 0, ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft' };
-    // Older SheetJS builds read this instead.
-    ws['!panes'] = [{ pane: 'bottomLeft', ySplit: 1 }];
+    const zip = XLSX.CFB.read(new Uint8Array(bytes), { type: 'array' });
+    wb.SheetNames.forEach((name, i) => {
+      if (!frozenSheets.has(wb.Sheets[name])) return;
+      const entry = XLSX.CFB.find(zip, `/xl/worksheets/sheet${i + 1}.xml`);
+      const xml = new TextDecoder().decode(Uint8Array.from(entry.content));
+      entry.content = new TextEncoder().encode(
+        xml.replace('<sheetView workbookViewId="0"/>', FROZEN_VIEW)
+      );
+      entry.size = entry.content.length;
+    });
+    out = new Uint8Array(XLSX.CFB.write(zip, { fileType: 'zip', type: 'array' }));
   });
+  return out;
 };
 
 /** Autofilter across the used range, so a user can sort by CBM without formulas. */
@@ -254,7 +284,10 @@ const rawDataSheet = (XLSX, products) => {
  * @param {object} [opts]
  * @param {object} [opts.sheets] - `{ key: boolean }`; defaults to `EXCEL_SHEETS`.
  * @param {string} [opts.filename]
- * @returns {Promise<{filename: string, sheets: string[]}>}
+ * @param {'download'|'blob'} [opts.output='download'] - `'blob'` returns the bytes
+ *   instead of saving them, for the email layer to attach.
+ * @returns {Promise<{filename: string, sheets: string[],
+ *   artifacts: Array<{filename: string, blob: Blob, mime: string}>}>}
  */
 export const exportExcel = async (ctx, opts = {}) => {
   const XLSX = await import('xlsx');
@@ -294,6 +327,16 @@ export const exportExcel = async (ctx, opts = {}) => {
   if (written.length === 0) append('Summary', summarySheet(XLSX, ctx));
 
   const filename = opts.filename || exportFileName('shipment', ctx.meta?.poNumber, 'xlsx');
-  XLSX.writeFile(wb, filename);
-  return { filename, sheets: written };
+
+  /* Written to bytes and downloaded here rather than through `XLSX.writeFile`, which
+     offers no chance to add the frozen headers — and so both paths emit one file. */
+  const bytes = withFrozenHeaders(XLSX, wb, XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
+  const blob = new Blob([bytes], { type: MIME.xlsx });
+
+  if (opts.output === 'blob') {
+    return { filename, sheets: written, artifacts: [{ filename, blob, mime: MIME.xlsx }] };
+  }
+
+  downloadBlob(blob, filename);
+  return { filename, sheets: written, artifacts: [] };
 };

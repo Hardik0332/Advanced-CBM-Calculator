@@ -76,6 +76,7 @@ describe('parseFlexibleNumber — decimal separator disambiguation', () => {
     expect(parseFlexibleNumber('1,5')).toBe(1.5);
     expect(parseFlexibleNumber('1,25')).toBe(1.25);
     expect(parseFlexibleNumber('1,2345')).toBe(1.2345);
+    expect(parseFlexibleNumber('0,800')).toBe(0.8); // a leading zero is never grouping
   });
   it('treats a lone dot as decimal, matching JS and metric dimension data', () => {
     expect(parseFlexibleNumber('1.5')).toBe(1.5);

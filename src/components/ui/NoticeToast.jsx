@@ -1,6 +1,7 @@
 /**
  * NoticeToast — Unified toast for success messages, storage errors, and
- * undoable destructive actions (clear shipment/directory, delete, remove).
+ * undoable destructive actions (clear shipment/directory, delete, remove). A notice
+ * may also carry its own `action: { label, onClick }`.
  */
 import { memo } from 'react';
 import { CheckCircleIcon, WarningIcon } from '../icons/Icons';
@@ -10,6 +11,8 @@ const NoticeToast = memo(({ notice, onDismiss }) => {
 
   const isError = notice.type === 'error';
   const isUndo = notice.type === 'undo';
+  const action =
+    notice.action || (isUndo && notice.onUndo ? { label: 'Undo', onClick: notice.onUndo } : null);
 
   return (
     <div className="fixed top-4 right-4 z-[60] fade-in max-w-sm">
@@ -44,16 +47,16 @@ const NoticeToast = memo(({ notice, onDismiss }) => {
             </p>
           )}
         </div>
-        {isUndo && notice.onUndo && (
+        {action && (
           <button
             type="button"
             onClick={() => {
-              notice.onUndo();
+              action.onClick();
               onDismiss();
             }}
             className="ml-2 flex-shrink-0 px-3 py-1.5 rounded-lg text-xs font-bold text-accent-600 dark:text-accent-300 bg-accent-50 dark:bg-accent-900/30 border border-accent-200 dark:border-accent-800 hover:bg-accent-100 dark:hover:bg-accent-900/50 active:scale-[0.97]"
           >
-            Undo
+            {action.label}
           </button>
         )}
         <button

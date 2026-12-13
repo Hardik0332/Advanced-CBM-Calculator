@@ -13,6 +13,7 @@ import Modal from '../ui/Modal';
 import { CheckCircleIcon, FileDocIcon } from '../icons/Icons';
 import { IMPORT_COLORS, IMPORT_ICONS } from '../../utils/fileParser';
 import { calcCBM } from '../../utils/calculations';
+import { netPerShipper } from '../../utils/shipmentItems';
 
 const EMPTY_FORM = {
   name: '', length: '', width: '', height: '',
@@ -38,7 +39,7 @@ const ManualAddModal = memo(({ isOpen, onClose, onSave, editingProduct }) => {
         unit: editingProduct.unit || 'cm',
         packSize: editingProduct.packSize || 1,
         netWeight: editingProduct.netWeightPerUnit
-          ? Number(editingProduct.netWeightPerUnit * (editingProduct.packSize || 1)).toFixed(2)
+          ? netPerShipper(editingProduct)
           : '',
         grossWeight: editingProduct.grossWeightPerShipper || '',
         presetCBM: isPreCalc ? editingProduct.cbmPerShipper || '' : '',

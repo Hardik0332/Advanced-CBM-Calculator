@@ -185,6 +185,10 @@ export const normalizeShipmentItem = (raw, index = 0) => {
   const derived = quantity * packSize;
   const totalPcs = rawPcs > 0 ? rawPcs : derived;
 
+  // Earlier builds saved every imported spreadsheet column on the line. Nothing reads
+  // it there, so shed it on load and let the next save reclaim the storage.
+  delete base.rawData;
+
   return {
     ...base,
     id: str(raw.id) || genId('item'),
@@ -404,3 +408,56 @@ export const migrateList = (payload, normalizer) => {
 /** Convenience wrappers used by the persistence hooks. */
 export const migrateProducts = (payload) => migrateList(payload, normalizeProduct);
 export const migrateShipment = (payload) => migrateList(payload, normalizeShipmentItem);
+
+/**
+ * Normalise one saved shipment: its lines, plus metadata as raw strings and numbers.
+ * Domain checks (is this a container we know?) belong to `shipmentStore.js`.
+ *
+ * @param {*} raw
+ * @param {number} index
+ * @returns {object|null}
+ */
+export const normalizeSavedShipment = (raw, index = 0) => {
+  if (!isPlainObject(raw)) return null;
+  const createdAt = safeNonNegative(raw.createdAt) || Date.now();
+  return {
+    ...raw,
+    id: str(raw.id) || genId('shipment'),
+    name: str(raw.name) || `Shipment ${index + 1}`,
+    createdAt,
+    updatedAt: safeNonNegative(raw.updatedAt) || createdAt,
+    items: migrateList(raw.items, normalizeShipmentItem).items,
+    meta: normalizeMeta(raw.meta),
+  };
+};
+
+export const migrateShipments = (payload) => migrateList(payload, normalizeSavedShipment);
+
+/* ── Would loading this payload lose anything? Used to keep a copy before overwriting. ── */
+
+const isListIntact = (payload, migrate) => {
+  const { dropped, version } = migrate(payload);
+  // A newer build's data can hold things this one does not understand.
+  return dropped === 0 && version <= SCHEMA_VERSION;
+};
+
+export const isProductsIntact = (payload) => isListIntact(payload, migrateProducts);
+export const isShipmentIntact = (payload) => isListIntact(payload, migrateShipment);
+export const isShipmentsIntact = (payload) =>
+  isListIntact(payload, migrateShipments) &&
+  (unwrap(payload).data || []).every(
+    (s) =>
+      Array.isArray(s.items) &&
+      migrateList(s.items, normalizeShipmentItem).dropped === 0 &&
+      (s.meta === undefined || isMetaIntact(s.meta))
+  );
+export const isMetaIntact = (payload) => payload === null || isPlainObject(payload);
+export const isCompanyIntact = (payload) => {
+  const { version, data } = unwrap(payload);
+  if (data === null) return true;
+  return (
+    isPlainObject(data) &&
+    version <= SCHEMA_VERSION &&
+    (data.parties === undefined || Array.isArray(data.parties))
+  );
+};

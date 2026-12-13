@@ -80,7 +80,7 @@ const transportBlock = (cur, ctx) => {
  *   is loadable in one dynamic import by `pdf/index.js`.
  * @returns {object} `{ pages }`
  */
-export const renderPackingList = (doc, ctx, { autoTable }) => {
+export const renderPackingList = (doc, ctx, { autoTable, firstPage = 1 }) => {
   const columns = pruneEmptyColumns(PACKING_LIST_COLUMNS, ctx.rows);
   const meta = ctx.meta || {};
 
@@ -236,12 +236,18 @@ export const renderPackingList = (doc, ctx, { autoTable }) => {
     );
   }
 
-  /* ── Declaration ── */
+  if (meta.notes) {
+    cur.section('Notes');
+    cur.text(meta.notes, { size: TYPE.small, color: COLORS.body });
+  }
+
+  /* ── Declaration ──
+     Always printed. The notes used to replace it, so "Fragile" on a shipment left the
+     signature below certifying nothing. */
   cur.section('Declaration');
   cur.text(
-    ctx.meta?.notes ||
-      'We hereby certify that the particulars given above are true and correct, and that ' +
-        'the contents of this consignment are as described.',
+    'We hereby certify that the particulars given above are true and correct, and that ' +
+      'the contents of this consignment are as described.',
     { size: TYPE.small, color: COLORS.body }
   );
 
@@ -252,6 +258,7 @@ export const renderPackingList = (doc, ctx, { autoTable }) => {
 
   return {
     pages: pageFooters(doc, {
+      firstPage,
       left: `Packing List${meta.poNumber ? ` · ${meta.poNumber}` : ''} · generated ${new Date().toLocaleString()}`,
     }),
   };

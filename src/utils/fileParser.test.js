@@ -23,6 +23,28 @@ describe('parseDimensionString', () => {
   it('falls back to first three numbers', () => {
     expect(parseDimensionString('L50 W40 H30')).toEqual({ length: 50, width: 40, height: 30 });
   });
+  it('reads separators inside a number instead of splitting on them', () => {
+    const dims = (length, width, height) => ({ length, width, height });
+    expect(parseDimensionString('1,200x800x600')).toEqual(dims(1200, 800, 600));
+    expect(parseDimensionString('12,5 x 10,5 x 8')).toEqual(dims(12.5, 10.5, 8));
+    expect(parseDimensionString('1.200,5 x 800 x 600')).toEqual(dims(1200.5, 800, 600));
+    expect(parseDimensionString('1,200 x 0,800 x 0,600', 'x', { locale: 'comma-decimal' }))
+      .toEqual(dims(1.2, 0.8, 0.6));
+  });
+  it('still reads a comma-separated list', () => {
+    expect(parseDimensionString('50,40,30')).toEqual({ length: 50, width: 40, height: 30 });
+    expect(parseDimensionString('50,40,30', ',')).toEqual({ length: 50, width: 40, height: 30 });
+  });
+  it('refuses two dimensions rather than inventing a third', () => {
+    expect(parseDimensionString('1,200x800')).toBeNull();
+  });
+  it('settles an ambiguous combined column from its other rows', () => {
+    const rows = [{ N: 'A', D: '1,200 x 0,800 x 0,600' }, { N: 'B', D: '1,5 x 1,2 x 0,9' }];
+    const [a] = applyMapping(rows, { name: 'N' }, {
+      combined: true, column: 'D', delimiter: 'x', unit: 'meters',
+    });
+    expect([a.length, a.width, a.height]).toEqual([1.2, 0.8, 0.6]);
+  });
   it('returns null for garbage', () => {
     expect(parseDimensionString('no numbers here')).toBeNull();
     expect(parseDimensionString(null)).toBeNull();
@@ -136,5 +158,17 @@ describe('applyMapping', () => {
       { unit: 'cm' }
     );
     expect(out[0].status).toBe('skipped');
+  });
+});
+
+describe('oversized cartons', () => {
+  it('flags a millimetre carton read as centimetres, even in a one-row file', () => {
+    const [p] = applyMapping(
+      [{ N: 'A', L: 600, W: 400, H: 300 }],
+      { name: 'N', length: 'L', width: 'W', height: 'H' },
+      { unit: 'cm' }
+    );
+    expect(p.status).toBe('warn');
+    expect(p.warnings).toContain('Implausibly large CBM');
   });
 });

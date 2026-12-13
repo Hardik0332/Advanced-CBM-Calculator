@@ -54,3 +54,27 @@ export const mergeProducts = (existing, incoming) => {
     skipped,
   };
 };
+
+/**
+ * Mark imported rows that duplicate the catalog, or an earlier row of the same file.
+ *
+ * Only for a directory import. A shipment is not a set: a product already in the
+ * catalog is exactly what gets shipped, and two lines of the same carton with
+ * different quantities are both real — rejecting them lost cargo off the load.
+ *
+ * @param {Array} products - Rows tagged by `applyMapping`.
+ * @param {Array} existing - The current catalog.
+ * @param {'directory'|'shipment'} importTarget
+ * @returns {Array}
+ */
+export const tagDuplicates = (products, existing, importTarget = 'directory') => {
+  if (importTarget === 'shipment') return products;
+  const seen = new Set(existing.map(compositeKey));
+  return products.map((p) => {
+    if (p.status === 'skipped') return p;
+    const sig = compositeKey(p);
+    if (seen.has(sig)) return { ...p, status: 'skipped', skipReason: 'Exact Duplicate' };
+    seen.add(sig);
+    return p;
+  });
+};

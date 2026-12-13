@@ -1,7 +1,7 @@
 /**
  * ActiveShipment — Middle panel with shipment items, totals, container fill, and freight mode.
  */
-import { useState, memo } from 'react';
+import { useState, useMemo, memo } from 'react';
 import {
   TruckIcon,
   BoxIcon,
@@ -22,10 +22,14 @@ import {
 import { billedFigure } from '../../utils/freight';
 import { safeNum } from '../../utils/numbers';
 import { ITEM_TRADE_FIELDS } from '../../hooks/useShipment';
+import { useShortcut } from '../../hooks/useKeyboardShortcuts';
+import QuantityInput from './QuantityInput';
+import ShipmentSwitcher from './ShipmentSwitcher';
 import FreightWorkings from './FreightWorkings';
 import ShipmentRulesPanel from './ShipmentRulesPanel';
 import ShipmentDetailsPanel from './ShipmentDetailsPanel';
 import ExportModal from '../modals/ExportModal';
+import EmailShareModal from '../modals/EmailShareModal';
 
 const colorStyles = {
   indigo: {
@@ -76,8 +80,12 @@ const UtilizationBar = ({ pct, danger }) => (
 );
 
 const ActiveShipment = memo(({
+  shipments,
+  activeShipmentId,
+  shipmentActions,
   shipment,
   flashId,
+  editingItemId = null,
   poNumber,
   setPoNumber,
   containerType,
@@ -116,7 +124,15 @@ const ActiveShipment = memo(({
   handleAddProductToShipment,
 }) => {
   const [isDragOver, setIsDragOver] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
+  /* Which of the two outbound panels is open: 'export', 'email', or none. One at a
+     time rather than stacked — two dialogs both trapping Tab fight over focus, and
+     Escape becomes ambiguous. Email is reached *from* Export, carrying the document
+     selection with it. */
+  const [outbound, setOutbound] = useState(null);
+  const [emailDocuments, setEmailDocuments] = useState(null);
+  useShortcut(['mod+e'], () => {
+    if (shipment.length > 0) setOutbound('export');
+  });
   /* One row's trade fields open at a time. Keeps the list scannable and means the
      panel never pushes the totals off screen twice over. */
   const [tradeOpenId, setTradeOpenId] = useState(null);
@@ -162,15 +178,15 @@ const ActiveShipment = memo(({
 
   /* Everything an export needs, in the one shape `prepareExport` takes. `freight`
      is passed through rather than recomputed so a document cannot possibly quote a
-     different chargeable weight from the card above it. */
-  const exportArgs = {
-    shipment,
-    totals,
-    meta: exportMeta,
-    company,
-    products,
-    freight,
-  };
+     different chargeable weight from the card above it.
+
+     Memoised because `EmailShareModal` derives its prefilled message from it: a new
+     object every render would re-run that prefill and overwrite whatever the user
+     had typed. */
+  const exportArgs = useMemo(
+    () => ({ shipment, totals, meta: exportMeta, company, products, freight }),
+    [shipment, totals, exportMeta, company, products, freight]
+  );
 
   return (
     <section className="lg:col-span-6 fade-in" style={{ animationDelay: '0.12s' }}>
@@ -217,7 +233,7 @@ const ActiveShipment = memo(({
                     outputs to offer, and a toolbar cannot express the combinations. */}
                 <button
                   id="export-btn"
-                  onClick={() => setExportOpen(true)}
+                  onClick={() => setOutbound('export')}
                   title="Export documents"
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-accent-600 hover:bg-accent-700 border border-accent-600 shadow-panel"
                 >
@@ -234,6 +250,15 @@ const ActiveShipment = memo(({
             )}
           </div>
         </div>
+
+        {shipmentActions && (
+          <ShipmentSwitcher
+            shipments={shipments}
+            activeId={activeShipmentId}
+            totalCbm={totals.cbm}
+            actions={shipmentActions}
+          />
+        )}
 
         {/* PO / Reference Number */}
         <div className="mb-4">
@@ -270,6 +295,7 @@ const ActiveShipment = memo(({
               const hasPartialBox =
                 item.packSize > 1 && lastBoxPcs > 0 && lastBoxPcs < item.packSize;
               const isFlashing = flashId === item.id;
+              const isEditing = editingItemId === item.id;
               const tradeOpen = tradeOpenId === item.id;
               const hasTrade = ITEM_TRADE_FIELDS.some((f) => item[f] !== '' && item[f] != null);
 
@@ -277,7 +303,7 @@ const ActiveShipment = memo(({
                 <div
                   key={item.id}
                   className={`group rounded-xl border
-                    ${isFlashing
+                    ${isFlashing || isEditing
                       ? 'bg-accent-50 dark:bg-accent-900/30 border-accent-200 dark:border-accent-700'
                       : 'bg-white/60 dark:bg-surface-800/60 border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-700'
                     }`}
@@ -301,8 +327,9 @@ const ActiveShipment = memo(({
                           </p>
                         )}
                       </div>
-                      {/* Action icons: Edit, Copy, Delete */}
-                      <div className="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+                      {/* Action icons: Edit, Copy, Delete. Hover-revealed only where the
+                          device can hover — on a touch screen they must always show. */}
+                      <div className="flex items-center gap-1 flex-shrink-0 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100">
                         {/* Trade fields live behind a toggle: they matter on an
                             invoice and are noise when checking whether a load fits.
                             The dot marks a line that already has some. */}
@@ -388,16 +415,16 @@ const ActiveShipment = memo(({
 
                         {/* Qty Controls — always visible, aligns right, shrinks gracefully */}
                         <div className="flex items-center flex-shrink-0">
-                          <div className="flex items-center gap-1 bg-surface-50 dark:bg-surface-800/50 p-1 rounded-xl border border-surface-200 dark:border-surface-700">
-                            <button id={`qty-dec-${idx}`} onClick={() => handleQuantityChange(item.id, item.quantity - 1)}
+                          <div title={isEditing ? 'Change the total pieces in the form while editing' : undefined}
+                            className={`flex items-center gap-1 bg-surface-50 dark:bg-surface-800/50 p-1 rounded-xl border border-surface-200 dark:border-surface-700 ${isEditing ? 'opacity-50' : ''}`}>
+                            <button id={`qty-dec-${idx}`} disabled={isEditing} onClick={() => handleQuantityChange(item.id, item.quantity - 1)}
                               aria-label={`Decrease quantity of ${item.name}`}
                               className="w-7 h-7 rounded-lg bg-white dark:bg-surface-700 shadow-sm border border-surface-200 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-700 flex items-center justify-center text-sm font-bold">−</button>
-                            <input id={`qty-input-${idx}`} type="number" min="1" value={item.quantity}
+                            <QuantityInput id={`qty-input-${idx}`} value={item.quantity} disabled={isEditing}
                               aria-label={`Quantity of ${item.name} in shippers`}
-                              onChange={e => { const v = parseInt(e.target.value, 10); if (!isNaN(v)) handleQuantityChange(item.id, v); }}
-                              onBlur={e => { const v = parseInt(e.target.value, 10); if (isNaN(v) || v < 1) handleQuantityChange(item.id, 1); }}
+                              onCommit={(n) => handleQuantityChange(item.id, n)}
                               className="w-10 h-7 mx-0.5 text-center bg-transparent border-none text-sm font-bold text-surface-800 dark:text-surface-100 focus:outline-none focus:ring-0" />
-                            <button id={`qty-inc-${idx}`} onClick={() => handleQuantityChange(item.id, item.quantity + 1)}
+                            <button id={`qty-inc-${idx}`} disabled={isEditing} onClick={() => handleQuantityChange(item.id, item.quantity + 1)}
                               aria-label={`Increase quantity of ${item.name}`}
                               className="w-7 h-7 rounded-lg bg-white dark:bg-surface-700 shadow-sm border border-surface-200 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-700 flex items-center justify-center text-sm font-bold">+</button>
                           </div>
@@ -765,12 +792,25 @@ const ActiveShipment = memo(({
       </div>
 
       <ExportModal
-        isOpen={exportOpen}
-        onClose={() => setExportOpen(false)}
+        isOpen={outbound === 'export'}
+        onClose={() => setOutbound(null)}
+        onEmail={(documents, combined) => {
+          setEmailDocuments({ documents, combined });
+          setOutbound('email');
+        }}
         exportArgs={exportArgs}
         hasPrices={shipment.some((i) => Number(i?.unitPrice) > 0)}
         hasProducts={(products || []).length > 0}
         hasRawData={(products || []).some((p) => p?.rawData)}
+      />
+
+      <EmailShareModal
+        isOpen={outbound === 'email'}
+        onClose={() => setOutbound(null)}
+        exportArgs={exportArgs}
+        hasPrices={shipment.some((i) => Number(i?.unitPrice) > 0)}
+        initialDocuments={emailDocuments?.documents}
+        initialCombined={emailDocuments?.combined}
       />
     </section>
   );

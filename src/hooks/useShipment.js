@@ -1,6 +1,8 @@
 /**
  * useShipment — Manages all shipment-related state and business logic.
  *
+ * Works on whichever saved shipment is open; the list itself lives in `useShipments`.
+ *
  * This hook encapsulates: product directory, shipment items, the CBM form,
  * totals computation, freight/container calculations, and all CRUD operations.
  */
@@ -9,25 +11,37 @@ import {
   calcCBM,
   convertDim,
   EMPTY_CUSTOM_CONTAINER,
-  isValidContainerType,
-  normalizeFreightMode,
 } from '../utils/calculations';
+import { EMPTY_TRADE_META, genItemId, metaToRaw } from '../utils/shipmentStore';
 import { computeFreight } from '../utils/freight';
-import { DEFAULT_COUNTRY, isValidCountry } from '../utils/countryProfiles';
-import { DEFAULT_CARRIER, isValidCarrier } from '../utils/carrierProfiles';
 import { mergeProducts } from '../utils/deduplication';
+import { useAutosave } from './useAutosave';
+import { useShipments } from './useShipments';
 import { IMPORT_COLORS, IMPORT_ICONS } from '../utils/fileParser';
-import { clampInt, safeNonNegative } from '../utils/numbers';
+import { clampInt } from '../utils/numbers';
+import { takeNotice } from '../utils/pendingNotice';
+import { downloadText, localDateStamp, MIME } from '../utils/export/files';
 import {
+  computeTotals,
+  itemFromForm,
+  itemFromProduct,
+  itemsFromImport,
+  netPerShipper,
+  tradeFieldsForForm,
+  updateItem,
+} from '../utils/shipmentItems';
+import {
+  isProductsIntact,
   migrateProducts,
-  migrateShipment,
-  normalizeMeta,
   wrap,
 } from '../utils/schema';
 import {
   STORAGE_KEYS,
-  readJSON,
+  readPersisted,
   writeJSON,
+  hasDamagedData,
+  collectDamagedData,
+  discardDamagedData,
   putRawData,
   pruneRawData,
 } from '../utils/storage';
@@ -50,45 +64,13 @@ const EMPTY_FORM = {
   packingString: '',
 };
 
-const genItemId = () =>
-  `item-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-
 /**
  * Load + normalise the persisted product directory.
  * Everything goes through the schema layer, so a corrupt or legacy payload
  * degrades to an empty list instead of crashing the first render.
  */
-const loadProducts = () => migrateProducts(readJSON(STORAGE_KEYS.products)).items;
-
-/** Load + migrate persisted shipment items (older versions lack totalPcs). */
-const loadShipment = () => migrateShipment(readJSON(STORAGE_KEYS.shipment)).items;
-
-/**
- * Trade metadata the export documents read. All optional — a shipment with none of
- * them still exports, it just produces a leaner document.
- *
- * Held in one nested object rather than fifteen more top-level meta fields so the
- * persist effect, the setter and `ShipmentDetailsPanel` each deal with one thing.
- */
-export const EMPTY_TRADE_META = {
-  invoiceNo: '',
-  invoiceDate: '',
-  incoterm: '',
-  portOfLoading: '',
-  portOfDischarge: '',
-  vesselFlight: '',
-  marksNumbers: '',
-  currency: '',
-  paymentTerms: '',
-  countryOfOrigin: '',
-  invoiceDeclaration: '',
-  notes: '',
-  shipperId: '',
-  consigneeId: '',
-  notifyId: '',
-  freightCharge: '',
-  insuranceCharge: '',
-};
+const loadProducts = () =>
+  migrateProducts(readPersisted(STORAGE_KEYS.products, isProductsIntact)).items;
 
 /**
  * Per-item fields the inline editor may touch.
@@ -98,38 +80,6 @@ export const EMPTY_TRADE_META = {
  * same derived state is how they drift apart.
  */
 export const ITEM_TRADE_FIELDS = ['hsCode', 'unitPrice', 'origin', 'marks', 'sku', 'notes'];
-
-/** Load persisted shipment metadata (PO number, container, freight mode, rules). */
-const loadMeta = () => {
-  const m = normalizeMeta(readJSON(STORAGE_KEYS.meta));
-  const custom = m.customContainer;
-
-  const trade = {};
-  for (const key of Object.keys(EMPTY_TRADE_META)) {
-    trade[key] = m[key] ?? '';
-  }
-
-  return {
-    poNumber: m.poNumber || '',
-    // 'none' (LCL / loose cargo) and 'custom' are valid selections now, so this
-    // guard checks the whole option set rather than only the ISO container table.
-    containerType: isValidContainerType(m.containerType) ? m.containerType : '40hc',
-    freightMode: normalizeFreightMode(m.freightMode),
-    customContainer: {
-      label: typeof custom?.label === 'string' ? custom.label : '',
-      cbm: safeNonNegative(custom?.cbm),
-      maxPayloadKg: safeNonNegative(custom?.maxPayloadKg),
-    },
-    /* Rule selections default to the profiles that reproduce pre-Phase-2b
-       behaviour, so an existing shipment reloads with identical numbers. */
-    destinationCountry: isValidCountry(m.destinationCountry)
-      ? m.destinationCountry
-      : DEFAULT_COUNTRY,
-    carrierProfile: isValidCarrier(m.carrierProfile) ? m.carrierProfile : DEFAULT_CARRIER,
-    ruleOverrides: m.ruleOverrides || {},
-    trade,
-  };
-};
 
 export function useShipment() {
   /* ── Product directory — persisted in localStorage ── */
@@ -145,13 +95,48 @@ export function useShipment() {
     setNotice(null);
   }, []);
 
+  /** Show a toast. A `duration` of 0 keeps it up until it is dismissed. */
   const showNotice = useCallback((n, duration = 4000) => {
     clearTimeout(noticeTimerRef.current);
     setNotice({ id: Date.now(), ...n });
-    noticeTimerRef.current = setTimeout(() => setNotice(null), duration);
+    if (duration > 0) noticeTimerRef.current = setTimeout(() => setNotice(null), duration);
   }, []);
 
   useEffect(() => () => clearTimeout(noticeTimerRef.current), []);
+
+  /* Saved data that could not be read was set aside while loading. Say so on every
+     visit until it has been downloaded — only then is the copy dropped. Deferred a
+     tick so it runs after every hook, including the company profile, has loaded. */
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const left = takeNotice();
+      if (!hasDamagedData()) {
+        if (left) showNotice(left, 6000);
+        return;
+      }
+      showNotice(
+        {
+          type: 'error',
+          message: 'Some saved data could not be read',
+          detail: 'A copy was kept. Download it before you carry on.',
+          action: {
+            label: 'Download',
+            onClick: () => {
+              const { keys, file } = collectDamagedData();
+              downloadText(
+                JSON.stringify(file, null, 2),
+                `cbm-damaged-data_${localDateStamp()}.json`,
+                MIME.json
+              );
+              discardDamagedData(keys);
+            },
+          },
+        },
+        0
+      );
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [showNotice]);
 
   /** Surface localStorage failures once instead of silently losing data. */
   const reportStorageError = useCallback(() => {
@@ -161,17 +146,15 @@ export function useShipment() {
       {
         type: 'error',
         message: 'Browser storage is full',
-        detail: 'Changes may not persist — export your catalog to keep a backup.',
+        detail:
+          'New changes may not be saved. Delete a saved shipment or products you no longer need.',
       },
       8000
     );
   }, [showNotice]);
 
-  const productsTimerRef = useRef(null);
-  useEffect(() => {
-    // Debounce: avoid writing on every keystroke — wait 500 ms of no changes
-    clearTimeout(productsTimerRef.current);
-    productsTimerRef.current = setTimeout(() => {
+  useAutosave(
+    useCallback(() => {
       /* rawData holds every original CSV/Excel column and can run to hundreds of
          KB, which exhausts the ~5 MB localStorage quota. It is stripped here and
          written to IndexedDB instead — so unlike before, it now survives a page
@@ -186,10 +169,10 @@ export function useShipment() {
 
       const withRaw = products.filter((p) => p.rawData);
       if (withRaw.length > 0) putRawData(withRaw);
-      pruneRawData(products.map((p) => p.id));
-    }, 500);
-    return () => clearTimeout(productsTimerRef.current);
-  }, [products, reportStorageError]);
+      // Damaged catalog: its products are not in the list, so leave their rows alone.
+      if (!hasDamagedData()) pruneRawData(products.map((p) => p.id));
+    }, [products, reportStorageError])
+  );
 
   /* ── Modal state ── */
   const [importOpen, setImportOpen] = useState(false);
@@ -210,44 +193,70 @@ export function useShipment() {
   const [flashId, setFlashId] = useState(null);
   // { from, to } while dimensions entered in one unit are re-labelled as another
   const [unitSwitch, setUnitSwitch] = useState(null);
+  /* The shipment line loaded in the form. It stays in the shipment while it is being
+     edited, so abandoning the edit — or reloading mid-way — can never lose it. */
+  const [editingItemId, setEditingItemId] = useState(null);
+  /* Counts how often the form has been filled from a product or line, so the form
+     component can drop its own half-entered Multi-Tier quantities when it happens. */
+  const [formLoads, setFormLoads] = useState(0);
 
-  /* ── Shipment items — persisted in localStorage ── */
-  const [shipment, setShipment] = useState(loadShipment);
+  /** Empty the form and drop whatever it was pointing at. */
+  const resetForm = useCallback(() => {
+    setForm({ ...EMPTY_FORM });
+    setActiveProductId(null);
+    setUnitSwitch(null);
+    setEditingItemId(null);
+  }, []);
 
-  const shipmentTimerRef = useRef(null);
-  useEffect(() => {
-    clearTimeout(shipmentTimerRef.current);
-    shipmentTimerRef.current = setTimeout(() => {
-      if (!writeJSON(STORAGE_KEYS.shipment, wrap(shipment)).ok) reportStorageError();
-    }, 500);
-    return () => clearTimeout(shipmentTimerRef.current);
-  }, [shipment, reportStorageError]);
+  /* ── Saved shipments — the active one is what everything below works on ── */
+  const {
+    shipments,
+    active,
+    patch,
+    actions: shipmentActions,
+  } = useShipments({ showNotice, reportStorageError });
+  const activeShipmentId = active.id;
+  const shipment = active.items;
 
-  /* ── Shipment metadata — persisted in localStorage ── */
-  const [
-    {
-      poNumber,
-      containerType,
-      freightMode,
-      customContainer,
-      destinationCountry,
-      carrierProfile,
-      ruleOverrides,
-      trade,
-    },
-    setMeta,
-  ] = useState(loadMeta);
+  /* Both setters are bound to the shipment on screen when they were made, so an Undo
+     pressed after switching still lands in the shipment it belongs to. */
+  const setShipment = useCallback(
+    (update) => patch(activeShipmentId, 'items', update),
+    [patch, activeShipmentId]
+  );
+  const setMeta = useCallback(
+    (update) => patch(activeShipmentId, 'meta', update),
+    [patch, activeShipmentId]
+  );
+
+  /* A line being edited belongs to the shipment it came from. */
+  const [formShipmentId, setFormShipmentId] = useState(activeShipmentId);
+  if (formShipmentId !== activeShipmentId) {
+    setFormShipmentId(activeShipmentId);
+    if (editingItemId) resetForm();
+  }
+
+  const {
+    poNumber,
+    containerType,
+    freightMode,
+    customContainer,
+    destinationCountry,
+    carrierProfile,
+    ruleOverrides,
+    trade,
+  } = active.meta;
   const setPoNumber = useCallback(
     (v) => setMeta((m) => ({ ...m, poNumber: v })),
-    []
+    [setMeta]
   );
   const setContainerType = useCallback(
     (v) => setMeta((m) => ({ ...m, containerType: v })),
-    []
+    [setMeta]
   );
   const setFreightMode = useCallback(
     (v) => setMeta((m) => ({ ...m, freightMode: v })),
-    []
+    [setMeta]
   );
   /** Patch one field of the user-defined container without losing the others. */
   const updateCustomContainer = useCallback(
@@ -259,18 +268,18 @@ export function useShipment() {
           [field]: value,
         },
       })),
-    []
+    [setMeta]
   );
 
   /* Destination and carrier are independent selectors on purpose — see the
      note in freight.js. Neither derives from the other. */
   const setDestinationCountry = useCallback(
     (v) => setMeta((m) => ({ ...m, destinationCountry: v })),
-    []
+    [setMeta]
   );
   const setCarrierProfile = useCallback(
     (v) => setMeta((m) => ({ ...m, carrierProfile: v })),
-    []
+    [setMeta]
   );
   /**
    * Patch one rule override. Blanking a field **deletes** it rather than storing
@@ -284,12 +293,12 @@ export function useShipment() {
       else next[field] = value;
       return { ...m, ruleOverrides: next };
     });
-  }, []);
+  }, [setMeta]);
 
   /** Drop every override at once — the "reset to researched defaults" affordance. */
   const resetRuleOverrides = useCallback(
     () => setMeta((m) => ({ ...m, ruleOverrides: {} })),
-    []
+    [setMeta]
   );
 
   /**
@@ -305,39 +314,8 @@ export function useShipment() {
         ...m,
         trade: { ...(m.trade || EMPTY_TRADE_META), [field]: value },
       })),
-    []
+    [setMeta]
   );
-
-  const metaTimerRef = useRef(null);
-  useEffect(() => {
-    clearTimeout(metaTimerRef.current);
-    metaTimerRef.current = setTimeout(() => {
-      const ok = writeJSON(STORAGE_KEYS.meta, {
-        poNumber,
-        containerType,
-        freightMode,
-        customContainer,
-        destinationCountry,
-        carrierProfile,
-        ruleOverrides,
-        /* Flattened, not nested: `normalizeMeta` reads the trade fields at the top
-           level so a document builder can take the persisted object as-is. */
-        ...trade,
-      }).ok;
-      if (!ok) reportStorageError();
-    }, 500);
-    return () => clearTimeout(metaTimerRef.current);
-  }, [
-    poNumber,
-    containerType,
-    freightMode,
-    customContainer,
-    destinationCountry,
-    carrierProfile,
-    ruleOverrides,
-    trade,
-    reportStorageError,
-  ]);
 
   /* ── Form updater ── */
   const updateForm = useCallback((field, value) => {
@@ -380,26 +358,7 @@ export function useShipment() {
          file that already carries carton counts becomes a costed shipment in one
          step instead of a catalog the user then has to re-enter by hand. */
       if (meta.importTarget === 'shipment') {
-        const items = list
-          .map((p) => {
-            const hasDims = p.length > 0 && p.width > 0 && p.height > 0;
-            // Dimensions are the source of truth whenever they exist.
-            const cbmPerShipper = hasDims
-              ? calcCBM(p.length, p.width, p.height, p.unit || 'cm')
-              : safeNonNegative(p.cbmPerShipper);
-            if (cbmPerShipper <= 0) return null;
-            const packSize = clampInt(p.packSize, 1);
-            const quantity = clampInt(p.quantity, 1, MAX_QTY);
-            return {
-              ...p,
-              id: genItemId(),
-              cbmPerShipper,
-              packSize,
-              quantity,
-              totalPcs: packSize * quantity,
-            };
-          })
-          .filter(Boolean);
+        const items = itemsFromImport(list, MAX_QTY).map((i) => ({ ...i, id: genItemId() }));
 
         setShipment((prev) => [...prev, ...items]);
         const dropped = list.length - items.length;
@@ -429,7 +388,7 @@ export function useShipment() {
       });
       setImportOpen(false);
     },
-    [showNotice]
+    [showNotice, setShipment]
   );
 
   /* ── Save/Edit/Delete product handlers ── */
@@ -439,13 +398,14 @@ export function useShipment() {
         prev.map((p) => (p.id === editingProduct.id ? savedProduct : p))
       );
       if (activeProductId === editingProduct.id) {
+        setFormLoads((n) => n + 1);
         setForm((prev) => ({
           unit: savedProduct.unit,
           length: savedProduct.length,
           width: savedProduct.width,
           height: savedProduct.height,
           packSize: savedProduct.packSize,
-          netWeight: (savedProduct.netWeightPerUnit || 0) * (savedProduct.packSize || 1),
+          netWeight: netPerShipper(savedProduct),
           grossWeight: savedProduct.grossWeightPerShipper,
           name: savedProduct.name,
           totalPcs: prev.totalPcs,
@@ -499,28 +459,26 @@ export function useShipment() {
         );
         return prev.filter((p) => p.id !== id);
       });
-      if (activeProductId === id) {
-        setActiveProductId(null);
-        setForm({ ...EMPTY_FORM });
-      }
+      if (activeProductId === id) resetForm();
     },
-    [activeProductId, showNotice]
+    [activeProductId, showNotice, resetForm]
   );
 
   /* ── Product click → populate form ── */
   const handleProductClick = useCallback((product) => {
     if (activeProductId === product.id) {
-      setActiveProductId(null);
-      setForm({ ...EMPTY_FORM });
+      resetForm();
     } else {
+      setEditingItemId(null);
       setActiveProductId(product.id);
+      setFormLoads((n) => n + 1);
       setForm((prev) => ({
         unit: product.unit,
         length: product.length,
         width: product.width,
         height: product.height,
         packSize: product.packSize,
-        netWeight: (product.netWeightPerUnit || 0) * (product.packSize || 1),
+        netWeight: netPerShipper(product),
         grossWeight: product.grossWeightPerShipper,
         name: product.name,
         totalPcs: prev.totalPcs,
@@ -532,83 +490,35 @@ export function useShipment() {
       }));
     }
     setUnitSwitch(null);
-  }, [activeProductId]);
+  }, [activeProductId, resetForm]);
 
-  /* ── Add item to shipment ── */
+  /* ── Add the form to the shipment, or save it back onto the line being edited ── */
   const handleAddToShipment = useCallback((overrides = {}) => {
     const finalForm = { ...form, ...overrides };
-    const hasDims =
-      Number(finalForm.length) > 0 &&
-      Number(finalForm.width) > 0 &&
-      Number(finalForm.height) > 0;
-    const hasPreset = Number(finalForm.presetCBM) > 0;
-    if (!hasDims && !hasPreset) return;
-    const cbmPerShipper = hasDims
-      ? calcCBM(finalForm.length, finalForm.width, finalForm.height, finalForm.unit)
-      : Number(finalForm.presetCBM) || 0;
-    const packSize = Number(finalForm.packSize) || 1;
-    const enteredPcs = Number(finalForm.totalPcs) || 0;
-    const derivedShippers =
-      enteredPcs > 0 && packSize > 0 ? Math.ceil(enteredPcs / packSize) : 1;
-    const newItem = {
-      id: genItemId(),
-      name: finalForm.name || 'Custom Item',
-      unit: finalForm.unit,
-      length: Number(finalForm.length) || 0,
-      width: Number(finalForm.width) || 0,
-      height: Number(finalForm.height) || 0,
-      packSize,
-      netWeightPerUnit: (Number(finalForm.netWeight) || 0) / packSize,
-      grossWeightPerShipper: Number(finalForm.grossWeight) || 0,
-      cbmPerShipper,
-      quantity: derivedShippers,
-      // Keep the REAL piece count (e.g. 250), not shippers × packSize (300)
-      totalPcs: enteredPcs > 0 ? enteredPcs : derivedShippers * packSize,
-      packingString: finalForm.packingString || '',
-    };
-    setShipment((p) => [...p, newItem]);
-    setFlashId(newItem.id);
+    const fields = itemFromForm(finalForm);
+    if (!fields) return;
+
+    const id = editingItemId ?? genItemId();
+    if (editingItemId) {
+      setShipment((p) => updateItem(p, id, fields));
+    } else {
+      const product = products.find((p) => p.id === activeProductId);
+      setShipment((p) => [...p, { id, ...tradeFieldsForForm(finalForm, product), ...fields }]);
+    }
+    setFlashId(id);
     setTimeout(() => setFlashId(null), 800);
-    setForm({ ...EMPTY_FORM });
-    setActiveProductId(null);
-    setUnitSwitch(null);
-  }, [form]);
+    resetForm();
+  }, [form, editingItemId, products, activeProductId, resetForm, setShipment]);
 
   /* ── Drag & Drop directly to shipment ── */
   const handleAddProductToShipment = useCallback((product) => {
-    const hasDims =
-      Number(product.length) > 0 &&
-      Number(product.width) > 0 &&
-      Number(product.height) > 0;
-    // Dimensions are the source of truth: recalculate whenever they exist so a
-    // stale pre-calculated cbmPerShipper (e.g. left over from an import before
-    // dims were edited in) can never override the real volume.
-    const cbmPerShipper = hasDims
-      ? calcCBM(product.length, product.width, product.height, product.unit || 'cm')
-      : Number(product.cbmPerShipper) || 0;
-    if (cbmPerShipper <= 0) return;
-
-    const packSize = Number(product.packSize) || 1;
-    const newItem = {
-      id: genItemId(),
-      name: product.name || 'Imported Item',
-      unit: product.unit || 'cm',
-      length: Number(product.length) || 0,
-      width: Number(product.width) || 0,
-      height: Number(product.height) || 0,
-      packSize,
-      netWeightPerUnit: Number(product.netWeightPerUnit) || 0,
-      grossWeightPerShipper: Number(product.grossWeightPerShipper) || 0,
-      cbmPerShipper,
-      quantity: 1, // Default to 1 shipper when dragging/dropping directly
-      totalPcs: packSize,
-      packingString: product.packingString || '',
-    };
-
-    setShipment((p) => [...p, newItem]);
-    setFlashId(newItem.id);
+    const fields = itemFromProduct(product);
+    if (!fields) return;
+    const id = genItemId();
+    setShipment((p) => [...p, { id, ...fields }]);
+    setFlashId(id);
     setTimeout(() => setFlashId(null), 800);
-  }, []);
+  }, [setShipment]);
 
   /* ── Add item to product directory ── */
   const handleAddToDirectory = useCallback((overrides = {}) => {
@@ -649,35 +559,32 @@ export function useShipment() {
       return nextProducts;
     });
 
-    setForm({ ...EMPTY_FORM });
-    setActiveProductId(null);
-    setUnitSwitch(null);
-  }, [form]);
+    resetForm();
+  }, [form, resetForm]);
 
   /* ── Remove item (instant, with undo) ── */
   const handleRemove = useCallback(
     (id) => {
-      setShipment((prev) => {
-        const idx = prev.findIndex((i) => i.id === id);
-        if (idx === -1) return prev;
-        const removed = prev[idx];
-        showNotice(
-          {
-            type: 'undo',
-            message: `Removed "${removed.name}"`,
-            onUndo: () =>
-              setShipment((cur) => {
-                const next = [...cur];
-                next.splice(Math.min(idx, next.length), 0, removed);
-                return next;
-              }),
-          },
-          6000
-        );
-        return prev.filter((i) => i.id !== id);
-      });
+      const idx = shipment.findIndex((i) => i.id === id);
+      if (idx === -1) return;
+      const removed = shipment[idx];
+      setShipment((prev) => prev.filter((i) => i.id !== id));
+      showNotice(
+        {
+          type: 'undo',
+          message: `Removed "${removed.name}"`,
+          onUndo: () =>
+            setShipment((cur) => {
+              const next = [...cur];
+              next.splice(Math.min(idx, next.length), 0, removed);
+              return next;
+            }),
+        },
+        6000
+      );
+      if (editingItemId === id) resetForm();
     },
-    [showNotice]
+    [shipment, setShipment, showNotice, editingItemId, resetForm]
   );
 
   /* ── Change quantity — preserves a partial last box ── */
@@ -703,7 +610,7 @@ export function useShipment() {
           };
         })
       ),
-    []
+    [setShipment]
   );
 
   /**
@@ -721,9 +628,9 @@ export function useShipment() {
   const updateItemTradeField = useCallback((id, field, value) => {
     if (!ITEM_TRADE_FIELDS.includes(field)) return;
     setShipment((p) => p.map((i) => (i.id === id ? { ...i, [field]: value } : i)));
-  }, []);
+  }, [setShipment]);
 
-  /* ── Edit item — populate form and remove from shipment ── */
+  /* ── Edit item — load it into the form; the line itself is untouched until saved ── */
   const handleEditItem = useCallback((item) => {
     setForm({
       unit: item.unit,
@@ -731,7 +638,7 @@ export function useShipment() {
       width: item.width,
       height: item.height,
       packSize: item.packSize,
-      netWeight: (item.netWeightPerUnit || 0) * (item.packSize || 1),
+      netWeight: netPerShipper(item),
       grossWeight: item.grossWeightPerShipper,
       name: item.name,
       totalPcs: item.totalPcs || item.packSize * item.quantity,
@@ -741,7 +648,8 @@ export function useShipment() {
           : 0,
       packingString: item.packingString || '',
     });
-    setShipment((p) => p.filter((i) => i.id !== item.id));
+    setEditingItemId(item.id);
+    setFormLoads((n) => n + 1);
     setActiveProductId(null);
     setUnitSwitch(null);
   }, []);
@@ -752,24 +660,22 @@ export function useShipment() {
     setShipment((p) => [...p, dup]);
     setFlashId(dup.id);
     setTimeout(() => setFlashId(null), 800);
-  }, []);
+  }, [setShipment]);
 
   /* ── Clear shipment (instant, with undo) ── */
   const clearShipment = useCallback(() => {
-    setShipment((prev) => {
-      if (prev.length === 0) return prev;
-      const snapshot = prev;
-      showNotice(
-        {
-          type: 'undo',
-          message: `Cleared ${snapshot.length} shipment item${snapshot.length !== 1 ? 's' : ''}`,
-          onUndo: () => setShipment(snapshot),
-        },
-        6000
-      );
-      return [];
-    });
-  }, [showNotice]);
+    if (shipment.length === 0) return;
+    setShipment([]);
+    showNotice(
+      {
+        type: 'undo',
+        message: `Cleared ${shipment.length} shipment item${shipment.length !== 1 ? 's' : ''}`,
+        onUndo: () => setShipment(shipment),
+      },
+      6000
+    );
+    if (editingItemId) resetForm();
+  }, [shipment, setShipment, showNotice, editingItemId, resetForm]);
 
   /* ── Clear product directory (instant, with undo) ── */
   const clearDirectory = useCallback(() => {
@@ -786,40 +692,13 @@ export function useShipment() {
       );
       return [];
     });
-    setActiveProductId(null);
-    setForm({ ...EMPTY_FORM });
-  }, [showNotice]);
+    resetForm();
+  }, [showNotice, resetForm]);
 
 
   /* ══════════════ Computed values ══════════════ */
 
-  const totals = useMemo(
-    () =>
-      shipment.reduce(
-        (acc, item) => {
-          /* Coerce per item rather than trusting the record. Schema normalisation
-             covers persisted data, but items also arrive from drag-drop and the
-             form — and a single NaN here silently turns every total into NaN. */
-          const qty = clampInt(item?.quantity, 1);
-          const pack = clampInt(item?.packSize, 1);
-          const pcs = clampInt(item?.totalPcs, 0) || pack * qty;
-          const cbmPerShipper = safeNonNegative(item?.cbmPerShipper);
-          const netPerUnit = safeNonNegative(item?.netWeightPerUnit);
-          const grossPerShipper = safeNonNegative(item?.grossWeightPerShipper);
-          return {
-            cbm: acc.cbm + cbmPerShipper * qty,
-            grossWeight: acc.grossWeight + grossPerShipper * qty,
-            // Net weight follows the REAL piece count so a partial last box
-            // isn't billed as full (matches the form preview maths).
-            netWeight: acc.netWeight + netPerUnit * pcs,
-            shippers: acc.shippers + qty,
-            totalPcs: acc.totalPcs + pcs,
-          };
-        },
-        { cbm: 0, grossWeight: 0, netWeight: 0, shippers: 0, totalPcs: 0 }
-      ),
-    [shipment]
-  );
+  const totals = useMemo(() => computeTotals(shipment), [shipment]);
 
   /* Every freight and container figure comes from one auditable computation, so
      the UI and the exports can never disagree. `computeFreight` measures volume
@@ -908,28 +787,7 @@ export function useShipment() {
    * one place, and so `ActiveShipment` does not have to know which of the fifteen
    * meta values a given document happens to read.
    */
-  const exportMeta = useMemo(
-    () => ({
-      poNumber,
-      containerType,
-      freightMode,
-      customContainer,
-      destinationCountry,
-      carrierProfile,
-      ruleOverrides,
-      ...trade,
-    }),
-    [
-      poNumber,
-      containerType,
-      freightMode,
-      customContainer,
-      destinationCountry,
-      carrierProfile,
-      ruleOverrides,
-      trade,
-    ]
-  );
+  const exportMeta = useMemo(() => metaToRaw(active.meta), [active.meta]);
 
   return {
     // Product directory
@@ -958,6 +816,14 @@ export function useShipment() {
     dismissUnitSwitch,
     previewCBM,
     canAdd,
+    editingItemId,
+    cancelItemEdit: resetForm,
+    formLoads,
+
+    // Saved shipments
+    shipments,
+    activeShipmentId,
+    shipmentActions,
 
     // Shipment
     shipment,

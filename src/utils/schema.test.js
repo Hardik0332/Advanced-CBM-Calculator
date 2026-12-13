@@ -9,6 +9,11 @@ import {
   wrap,
   migrateProducts,
   migrateShipment,
+  isProductsIntact,
+  isCompanyIntact,
+  isMetaIntact,
+  isShipmentsIntact,
+  migrateShipments,
 } from './schema';
 
 const validProduct = {
@@ -308,5 +313,45 @@ describe('migrateShipment', () => {
     expect(Number.isNaN(total)).toBe(false);
     expect(i.quantity).toBe(1);
     expect(i.packSize).toBe(1);
+  });
+});
+
+describe('intactness checks', () => {
+  it('flags anything loading would drop or a newer build wrote', () => {
+    expect(isProductsIntact({ v: 1, data: [{ name: 'A' }] })).toBe(true);
+    expect(isProductsIntact([{ name: 'legacy' }])).toBe(true);
+    expect(isProductsIntact({ v: 1, data: [{ name: 'A' }, null] })).toBe(false);
+    expect(isProductsIntact({ v: 1, data: 'oops' })).toBe(false);
+    expect(isProductsIntact({ v: 99, data: [] })).toBe(false);
+    expect(isCompanyIntact({ v: 1, data: { parties: 'nope' } })).toBe(false);
+    expect(isCompanyIntact({ v: 1, data: { name: 'Acme', parties: [] } })).toBe(true);
+    expect(isMetaIntact([])).toBe(false);
+  });
+});
+
+describe('normalizeShipmentItem storage', () => {
+  it('sheds spreadsheet columns an earlier build saved on the line', () => {
+    const item = normalizeShipmentItem({ name: 'A', rawData: { Col: 'x' }, futureField: 1 });
+    expect(item).not.toHaveProperty('rawData');
+    expect(item.futureField).toBe(1);
+  });
+});
+
+describe('saved shipments payload', () => {
+  const good = { id: 's1', name: 'Acme', createdAt: 5, updatedAt: 9, items: [{ name: 'A' }], meta: { poNumber: 'PO-1' } };
+
+  it('normalises each record and its lines', () => {
+    const { items } = migrateShipments({ v: 1, data: [good, {}] });
+    expect(items[0]).toMatchObject({ id: 's1', name: 'Acme', createdAt: 5, updatedAt: 9 });
+    expect(items[0].items[0]).toMatchObject({ name: 'A', quantity: 1 });
+    expect(items[1]).toMatchObject({ name: 'Shipment 2', items: [] });
+    expect(items[1].id).toBeTruthy();
+  });
+
+  it('notices damage inside one shipment, not only at the top', () => {
+    expect(isShipmentsIntact({ v: 1, data: [good] })).toBe(true);
+    expect(isShipmentsIntact({ v: 1, data: [good, null] })).toBe(false);
+    expect(isShipmentsIntact({ v: 1, data: [{ ...good, items: 'lost' }] })).toBe(false);
+    expect(isShipmentsIntact({ v: 1, data: [{ ...good, items: [null] }] })).toBe(false);
   });
 });

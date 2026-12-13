@@ -291,14 +291,14 @@ const ShipmentDetailsPanel = memo(
             <Group title="Notes">
               <div>
                 <label htmlFor="trade-notes" className={labelClass}>
-                  Declaration / notes
+                  Shipment notes
                 </label>
                 <textarea
                   id="trade-notes"
                   rows={2}
                   value={trade.notes ?? ''}
                   onChange={(e) => updateTradeMeta('notes', e.target.value)}
-                  placeholder="Replaces the default packing-list declaration"
+                  placeholder="Printed in a Notes section, e.g. Fragile — keep dry"
                   className={`${fieldClass} resize-y`}
                 />
               </div>

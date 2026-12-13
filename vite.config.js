@@ -1,9 +1,42 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { VitePWA } from 'vite-plugin-pwa'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    VitePWA({
+      // The page offers the new version; it is never swapped in mid-shipment.
+      registerType: 'prompt',
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      manifest: {
+        id: '/',
+        name: 'CBM Calculator',
+        short_name: 'CBM',
+        description: 'Calculate shipping volume and weight, plan containers, and export trade documents.',
+        start_url: '/',
+        display: 'standalone',
+        theme_color: '#100f0d',
+        background_color: '#100f0d',
+        icons: [
+          { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+      },
+      workbox: {
+        /* Everything needed to import and export with no connection, spreadsheet and PDF
+           libraries included — they still load on demand, just from the offline copy.
+           Fonts are the Latin ranges; other scripts use a system font when offline. */
+        globPatterns: ['**/*.{js,css,html}', '**/*-latin-*.woff2'],
+        globIgnores: [
+          // jsPDF's HTML-to-PDF extras: 375 kB it only asks for in calls this app never makes.
+          '**/{html2canvas,index.es,purify.es}-*.js',
+        ],
+      },
+    }),
+  ],
   build: {
     rollupOptions: {
       output: {

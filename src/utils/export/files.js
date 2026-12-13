@@ -40,6 +40,28 @@ export const exportFileName = (base, poNumber, ext) => {
 };
 
 /**
+ * MIME types for everything this app can emit.
+ *
+ * Centralised because the email layer needs the same type twice — once for the
+ * Blob it hands to `navigator.share`, once for the `Content-Type` header of the
+ * MIME part it writes into an `.eml` — and a mismatch between those two is exactly
+ * the kind of bug that only shows up in one mail client.
+ */
+export const MIME = {
+  pdf: 'application/pdf',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv;charset=utf-8;',
+  eml: 'message/rfc822',
+  json: 'application/json',
+};
+
+/** The MIME type for a filename, by extension, falling back to octet-stream. */
+export const mimeForFile = (filename) => {
+  const ext = String(filename || '').split('.').pop()?.toLowerCase();
+  return MIME[ext] || 'application/octet-stream';
+};
+
+/**
  * Trigger a browser download for a Blob.
  *
  * The object URL is revoked on the next task rather than synchronously: Safari has

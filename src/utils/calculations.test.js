@@ -5,6 +5,7 @@ import {
   convertDim,
   calcCBM,
   fmtCBM,
+  fmtCBMPrecise,
   CONTAINERS,
   CONTAINER_OPTIONS,
   NO_CONTAINER,
@@ -81,6 +82,16 @@ describe('fmtCBM', () => {
   });
   it('uses 2dp for normal values', () => {
     expect(fmtCBM(1.23456)).toBe('1.23');
+  });
+  it('shows the real decimals below 1 m³, without padding round figures', () => {
+    expect(fmtCBM(0.0144)).toBe('0.0144');
+    expect(fmtCBM(0.06)).toBe('0.06');
+    expect(fmtCBM(0.1)).toBe('0.10');
+    expect(fmtCBM(0.125)).toBe('0.125');
+    expect(fmtCBM(0.99999)).toBe('1.00');
+    expect(fmtCBMPrecise(0.0144)).toBe('0.0144');
+    expect(fmtCBMPrecise(0.06)).toBe('0.060');
+    expect(fmtCBMPrecise(1.32)).toBe('1.320');
   });
   it('uses 4dp for small values', () => {
     expect(fmtCBM(0.0058)).toBe('0.0058');
@@ -277,5 +288,17 @@ describe('containersNeeded', () => {
       customContainer: { cbm: 20, maxPayloadKg: 30000 },
     });
     expect(plan.count).toBe(3);
+  });
+});
+
+describe('planContainers at exactly full', () => {
+  it('counts one container, with nothing reported over', () => {
+    const plan = containersNeeded({ cbm: 0.07 * 400, grossWeight: 0 }, '20ft');
+    expect(plan.count).toBe(1);
+    expect(plan.overCbm).toBe(0);
+    expect(plan.volumeFillPct).toBe(100);
+  });
+  it('still needs a second one for a genuine overflow', () => {
+    expect(containersNeeded({ cbm: 28.001, grossWeight: 0 }, '20ft').count).toBe(2);
   });
 });

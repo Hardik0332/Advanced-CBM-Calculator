@@ -21,11 +21,12 @@ import {
   applyMapping,
   detectColumnLocales,
   detectDimDelimiter,
+  detectDimLocale,
 } from '../../utils/fileParser';
 import { FIELD_DEFS } from '../../utils/headerMap';
 import { inferDimensionUnit } from '../../utils/unitInference';
 import { calcCBM, fmtCBM } from '../../utils/calculations';
-import { compositeKey } from '../../utils/deduplication';
+import { tagDuplicates } from '../../utils/deduplication';
 import { exportRejectedRows } from '../../utils/exporting';
 
 /* ═══════════════════════════════════════════════════════
@@ -110,10 +111,9 @@ const FileUploadStep = ({ onFileParsed }) => {
 
   const handleSheetConfirm = () => {
     if (!parsedFile || !selectedSheet) return;
-    const { headers, rows } = parsedFile.parseSheet(selectedSheet);
     onFileParsed({
-      headers,
-      rows,
+      // Whole result, not just the rows: it also says whether any were cut off.
+      ...parsedFile.parseSheet(selectedSheet),
       sheetNames: parsedFile.sheetNames,
       fileName: parsedFile.fileName,
     });
@@ -327,7 +327,13 @@ const ColumnMappingStep = ({ headers, rows, onMappingComplete, onBack }) => {
   const [unitHintDismissed, setUnitHintDismissed] = useState(false);
 
   /* Per-column number formats, so an ambiguous "1,234" is read consistently. */
-  const locales = useMemo(() => detectColumnLocales(rows, mapping), [rows, mapping]);
+  const locales = useMemo(() => {
+    const found = detectColumnLocales(rows, mapping);
+    if (combinedDim && dimColumn) {
+      found[dimColumn] = detectDimLocale((rows || []).map((r) => r?.[dimColumn]));
+    }
+    return found;
+  }, [rows, mapping, combinedDim, dimColumn]);
 
   /* Auto-detect the combined-dimension separator instead of always assuming 'x',
      which silently pushed files using '*' or '×' onto the loose fallback path.
@@ -344,14 +350,20 @@ const ColumnMappingStep = ({ headers, rows, onMappingComplete, onBack }) => {
   const dimPreview = useMemo(() => {
     if (!combinedDim || !dimColumn || !rows[0]) return null;
     const raw = String(rows[0][dimColumn] || '');
-    return { raw, parsed: parseDimensionString(raw, delimiter) };
-  }, [combinedDim, dimColumn, delimiter, rows]);
+    return { raw, parsed: parseDimensionString(raw, delimiter, { locale: locales[dimColumn] }) };
+  }, [combinedDim, dimColumn, delimiter, rows, locales]);
 
   /* Does the file's own data agree with the selected unit? */
   const unitHint = useMemo(() => {
-    if (combinedDim) return { suggested: null };
-    return inferDimensionUnit(rows, mapping, importUnit, locales);
-  }, [rows, mapping, importUnit, locales, combinedDim]);
+    if (combinedDim && !dimColumn) return { suggested: null };
+    const readDims = combinedDim
+      ? (row) =>
+          parseDimensionString(String(row?.[dimColumn] ?? ''), delimiter, {
+            locale: locales[dimColumn],
+          })
+      : null;
+    return inferDimensionUnit(rows, mapping, importUnit, locales, readDims);
+  }, [rows, mapping, importUnit, locales, combinedDim, dimColumn, delimiter]);
 
   const applyUnitSuggestion = useCallback(() => {
     if (unitHint.suggested) setImportUnit(unitHint.suggested);
@@ -804,19 +816,10 @@ const DataPreviewStep = memo(({
     [rows, mapping, dimConfig]
   );
 
-  const taggedProducts = useMemo(() => {
-    const existingSigs = new Set(existingProducts.map((p) => compositeKey(p)));
-    const batchSigs = new Set();
-    return allTagged.map((p) => {
-      if (p.status === 'skipped') return p;
-      const sig = compositeKey(p);
-      if (existingSigs.has(sig) || batchSigs.has(sig)) {
-        return { ...p, status: 'skipped', skipReason: 'Exact Duplicate' };
-      }
-      batchSigs.add(sig);
-      return p;
-    });
-  }, [allTagged, existingProducts]);
+  const taggedProducts = useMemo(
+    () => tagDuplicates(allTagged, existingProducts, importTarget),
+    [allTagged, existingProducts, importTarget]
+  );
 
   /* Warned rows still import — the warning is advisory, not a rejection. */
   const importableProducts = useMemo(
@@ -1268,13 +1271,16 @@ const ImportWizardModal = memo(({ isOpen, onClose, onImport, existingProducts })
       }
     >
       {step === 1 && <FileUploadStep onFileParsed={handleFileParsed} />}
-      {step === 2 && fileData && (
-        <ColumnMappingStep
-          headers={fileData.headers}
-          rows={fileData.rows}
-          onMappingComplete={handleMappingComplete}
-          onBack={handleBackToStep1}
-        />
+      {/* Hidden rather than unmounted on step 3, so Back finds every choice as it was. */}
+      {step >= 2 && fileData && (
+        <div hidden={step !== 2}>
+          <ColumnMappingStep
+            headers={fileData.headers}
+            rows={fileData.rows}
+            onMappingComplete={handleMappingComplete}
+            onBack={handleBackToStep1}
+          />
+        </div>
       )}
       {step === 3 && fileData && mappingConfig && (
         <DataPreviewStep

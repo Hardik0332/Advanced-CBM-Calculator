@@ -1,6 +1,9 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import App from './App';
+
+/* Imports a module the PWA plugin only provides to a browser build. */
+vi.mock('./components/ui/AppUpdate', () => ({ default: () => null }));
 
 /**
  * App render smoke tests.

@@ -134,6 +134,15 @@ export class Cursor {
   }
 }
 
+/** The space a logo may fill, in mm. */
+const LOGO_BOX = { width: 40, height: 16 };
+
+/** Scale an image to fit the logo box, keeping its proportions. */
+export const fitLogo = ({ width, height }) => {
+  const scale = Math.min(LOGO_BOX.width / width, LOGO_BOX.height / height);
+  return { width: width * scale, height: height * scale };
+};
+
 /**
  * The letterhead: company identity, document title, and the reference block.
  *
@@ -160,10 +169,10 @@ export const letterhead = (cur, { title, company = null, refs = [], logoDataUrl 
      edited backup must not take the whole export down. */
   if (logoDataUrl) {
     try {
-      const size = 16;
-      doc.addImage(logoDataUrl, PAGE.marginX, top, size, size, undefined, 'FAST');
-      textX = PAGE.marginX + size + 4;
-      logoBottom = top + size;
+      const logo = fitLogo(doc.getImageProperties(logoDataUrl));
+      doc.addImage(logoDataUrl, PAGE.marginX, top, logo.width, logo.height, undefined, 'FAST');
+      textX = PAGE.marginX + logo.width + 4;
+      logoBottom = top + logo.height;
     } catch {
       /* unreadable logo — fall through to text-only */
     }
@@ -340,14 +349,21 @@ export const signatureBlock = (cur, slots) => {
  * @param {object} doc
  * @param {object} [opts]
  * @param {string} [opts.left] - Left-hand footer text.
+ * @param {number} [opts.firstPage=1] - Where this document starts in the file. In a
+ *   combined PDF each document stamps and numbers only its own pages: jsPDF draws over
+ *   what is there rather than replacing it, so a second pass across earlier pages
+ *   printed one footer on top of another.
+ * @returns {number} How many pages this document has.
  */
 export const pageFooters = (doc, opts = {}) => {
-  const total = doc.internal.getNumberOfPages();
+  const first = opts.firstPage || 1;
+  const last = doc.internal.getNumberOfPages();
+  const total = last - first + 1;
   const width = doc.internal.pageSize.getWidth();
   const height = doc.internal.pageSize.getHeight();
   const y = height - PAGE.marginBottom + 4;
 
-  for (let page = 1; page <= total; page++) {
+  for (let page = first; page <= last; page++) {
     doc.setPage(page);
     doc.setFontSize(TYPE.tiny);
     doc.setFont(doc.getFont().fontName, 'normal');
@@ -358,7 +374,7 @@ export const pageFooters = (doc, opts = {}) => {
     doc.line(PAGE.marginX, y - 3, width - PAGE.marginX, y - 3);
 
     if (opts.left) doc.text(String(opts.left), PAGE.marginX, y);
-    doc.text(`Page ${page} of ${total}`, width - PAGE.marginX, y, { align: 'right' });
+    doc.text(`Page ${page - first + 1} of ${total}`, width - PAGE.marginX, y, { align: 'right' });
   }
   return total;
 };

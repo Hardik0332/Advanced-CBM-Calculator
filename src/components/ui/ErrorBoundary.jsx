@@ -8,16 +8,16 @@
  *
  * Escalating recovery, least destructive first:
  *   1. Download backup — always offered, so nothing is lost by trying the rest.
- *   2. Reset shipment  — clears the active shipment, keeps the product catalog.
+ *   2. Remove shipment — drops the open shipment, keeps the others and the catalog.
  *   3. Reset everything — clears all app keys plus the IndexedDB raw-data store.
  */
 import { Component } from 'react';
 import {
-  STORAGE_KEYS,
   buildBackup,
   backupFileName,
   clearKeys,
   clearRawData,
+  dropActiveShipment,
   estimateUsage,
 } from '../../utils/storage';
 import { WarningIcon } from '../icons/Icons';
@@ -56,12 +56,12 @@ class ErrorBoundary extends Component {
       URL.revokeObjectURL(url);
       this.setState({ backupDone: true });
     } catch {
-      this.setState({ actionDone: 'Backup failed — try "Reset shipment" instead.' });
+      this.setState({ actionDone: 'Backup failed — try removing the open shipment instead.' });
     }
   };
 
   handleResetShipment = () => {
-    clearKeys([STORAGE_KEYS.shipment, STORAGE_KEYS.meta]);
+    dropActiveShipment();
     window.location.reload();
   };
 
@@ -103,7 +103,8 @@ class ErrorBoundary extends Component {
 
           <p className="text-sm text-surface-600 dark:text-surface-300 mb-5">
             This is usually caused by saved data the app can no longer read.
-            Download a backup first — then try the smallest reset that fixes it.
+            Download a backup first — then try the smallest reset that fixes it. The
+            Backup button at the top of the app can load the file again.
           </p>
 
           <div className="space-y-2.5">
@@ -128,7 +129,7 @@ class ErrorBoundary extends Component {
               onClick={this.handleResetShipment}
               className={`${btnBase} bg-white dark:bg-surface-800 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950/40`}
             >
-              Reset shipment only (keeps your products)
+              Remove the open shipment (keeps the others and your products)
             </button>
 
             <button

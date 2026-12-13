@@ -439,7 +439,7 @@ export const buildTradePairs = (meta, company = null) => {
     ['Port of Discharge', str(meta?.portOfDischarge)],
     ['Vessel / Flight', str(meta?.vesselFlight)],
     ['Marks & Numbers', str(meta?.marksNumbers)],
-    ['Currency', str(meta?.currency) || str(company?.defaultCurrency)],
+    ['Currency', resolveCurrency(meta, company)],
   ];
   return rows.filter(([, v]) => v !== null);
 };
@@ -528,14 +528,23 @@ export const buildContainerPlanAoa = (freight) => {
 };
 
 /**
+ * The currency a shipment is priced in: its own choice, then the company default.
+ * One resolver for every document — the invoice used to skip the company default and
+ * print USD beside a summary that said EUR.
+ */
+export const resolveCurrency = (meta, company = null) =>
+  str(meta?.currency) || str(company?.defaultCurrency);
+
+/**
  * Invoice money lines: subtotal, freight, insurance, total.
  *
  * @param {Array<object>} records
  * @param {object} [meta] - Supplies `freightCharge` / `insuranceCharge`.
+ * @param {object} [company] - Supplies the default currency.
  * @returns {{lines: Array<[string, number|null]>, subtotal: number, total: number,
  *            hasPrices: boolean, currency: string}}
  */
-export const buildInvoiceTotals = (records, meta = null) => {
+export const buildInvoiceTotals = (records, meta = null, company = null) => {
   const priced = (records || []).filter((r) => r.amount !== null);
   const subtotal = priced.reduce((a, r) => a + safeNum(r.amount, 0), 0);
   const freightCharge = num(meta?.freightCharge);
@@ -552,7 +561,7 @@ export const buildInvoiceTotals = (records, meta = null) => {
     subtotal: raw(subtotal),
     total: raw(total),
     hasPrices: priced.length > 0,
-    currency: str(meta?.currency) || 'USD',
+    currency: resolveCurrency(meta, company) || 'USD',
   };
 };
 
@@ -628,7 +637,7 @@ export const buildExportContext = ({
     tradePairs: buildTradePairs(m, company),
     workingsAoa: buildWorkingsAoa(freight),
     containerPlanAoa: buildContainerPlanAoa(freight),
-    invoiceTotals: buildInvoiceTotals(records, m),
+    invoiceTotals: buildInvoiceTotals(records, m, company),
     /* Convenience flags so a document can decide what to render without poking
        at every record itself. */
     hasPrices: records.some((r) => r.amount !== null),

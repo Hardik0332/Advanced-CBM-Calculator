@@ -93,6 +93,25 @@ describe('inferDimensionUnit — magnitude heuristic (no CBM column)', () => {
     expect(r.confidence).toBe('medium');
   });
 
+  it('suggests mm for ordinary cartons whose mm sizes are possible as cm', () => {
+    const rows = [
+      { L: 600, W: 400, H: 300 },
+      { L: 500, W: 400, H: 350 },
+      { L: 450, W: 300, H: 250 },
+    ];
+    expect(inferDimensionUnit(rows, mapping, 'cm').suggested).toBe('mm');
+    expect(inferDimensionUnit(rows, mapping, 'mm').suggested).toBeNull();
+  });
+
+  it('checks a combined dimension column too', () => {
+    const rows = ['600x400x300', '500x400x350', '450x300x250'].map((D) => ({ D }));
+    const read = (r) => {
+      const [length, width, height] = r.D.split('x').map(Number);
+      return { length, width, height };
+    };
+    expect(inferDimensionUnit(rows, { name: 'N' }, 'cm', {}, read).suggested).toBe('mm');
+  });
+
   it('accepts plausible cm dimensions without complaint', () => {
     const r = inferDimensionUnit(cmRows, mapping, 'cm');
     expect(r.suggested).toBeNull();

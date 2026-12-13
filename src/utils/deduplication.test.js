@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { compositeKey, mergeProducts } from './deduplication';
+import { compositeKey, mergeProducts, tagDuplicates } from './deduplication';
 
 const base = {
   name: 'Widget',
@@ -96,5 +96,19 @@ describe('mergeProducts', () => {
     const existing = [{ ...base }];
     const { nextProducts } = mergeProducts(existing, [{ ...base }]);
     expect(nextProducts).toBe(existing);
+  });
+});
+
+describe('tagDuplicates', () => {
+  const row = { name: 'Widget', unit: 'cm', length: 50, width: 40, height: 30, packSize: 1, netWeightPerUnit: 1, grossWeightPerShipper: 2, status: 'new' };
+  const rows = [{ ...row, quantity: 5 }, { ...row, quantity: 7 }];
+
+  it('rejects catalog and in-file duplicates for the directory', () => {
+    expect(tagDuplicates(rows, []).map((p) => p.status)).toEqual(['new', 'skipped']);
+    expect(tagDuplicates(rows, [row]).map((p) => p.status)).toEqual(['skipped', 'skipped']);
+  });
+  it('keeps every line for a shipment', () => {
+    expect(tagDuplicates(rows, [row], 'shipment').map((p) => [p.status, p.quantity]))
+      .toEqual([['new', 5], ['new', 7]]);
   });
 });

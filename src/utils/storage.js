@@ -30,6 +30,15 @@ export const STORAGE_KEYS = {
 
 const ALL_KEYS = Object.values(STORAGE_KEYS);
 
+/** The keys holding the user's work, as opposed to how the app looks. */
+export const DATA_KEYS = ALL_KEYS.filter((key) => key !== STORAGE_KEYS.theme);
+
+/* Not in STORAGE_KEYS, so never part of a backup: both describe this browser. */
+/** When a backup was last downloaded here, as an ISO date. */
+export const LAST_BACKUP_KEY = 'cbm-last-backup';
+/** Written by a restore, to tell other open tabs to reload. */
+export const RESTORED_KEY = 'cbm-restored';
+
 /** Is localStorage actually usable? Safari private mode throws on write. */
 export const isStorageAvailable = () => {
   try {
@@ -78,6 +87,107 @@ export const writeJSON = (key, value) => {
     return { ok: false, quotaExceeded };
   }
 };
+
+/* ══════════════════════════════════════════════════════════
+   Damaged data
+   ══════════════════════════════════════════════════════════ */
+
+/** Copies of saved data that could not be fully read live under this prefix. */
+const DAMAGED_PREFIX = 'cbm-damaged:';
+
+const damagedKeys = () => {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(DAMAGED_PREFIX)) keys.push(key);
+    }
+    return keys.sort();
+  } catch {
+    return [];
+  }
+};
+
+/** Keep the raw text of a key before the app's next save writes over it. */
+const keepDamaged = (key, raw) => {
+  const already = damagedKeys().some((k) => {
+    try {
+      return localStorage.getItem(k) === raw;
+    } catch {
+      return false;
+    }
+  });
+  if (already) return;
+
+  const copy = `${DAMAGED_PREFIX}${key}:${Date.now()}`;
+  try {
+    localStorage.setItem(copy, raw);
+  } catch {
+    /* No room for a second copy, so move it: the original is about to be overwritten
+       anyway. If even that fails, put it back where it was. */
+    try {
+      localStorage.removeItem(key);
+      localStorage.setItem(copy, raw);
+    } catch {
+      try {
+        localStorage.setItem(key, raw);
+      } catch {
+        /* storage is unusable — nothing more can be done */
+      }
+    }
+  }
+};
+
+/**
+ * Read a key the app will later write back, keeping a copy of anything it cannot
+ * fully understand.
+ *
+ * `readJSON` alone turned a damaged catalog into an empty one, and the first autosave
+ * half a second later made that permanent — with nothing on screen to say so.
+ *
+ * @param {string} key
+ * @param {(value: *) => boolean} isIntact - False when loading would lose something.
+ * @returns {*|null}
+ */
+export const readPersisted = (key, isIntact) => {
+  let raw;
+  try {
+    raw = localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+  if (raw == null) return null;
+
+  let value = null;
+  let intact = false;
+  try {
+    value = JSON.parse(raw);
+    intact = isIntact(value);
+  } catch {
+    /* unparseable — handled as damaged below */
+  }
+  if (!intact) keepDamaged(key, raw);
+  return value;
+};
+
+/** Is there damaged data waiting for the user to download it? */
+export const hasDamagedData = () => damagedKeys().length > 0;
+
+/**
+ * The damaged copies as one portable object: original key → raw text.
+ * `keys` lists the stored copies, to pass to `discardDamagedData` once saved.
+ */
+export const collectDamagedData = () => {
+  const keys = damagedKeys();
+  const entries = [];
+  for (const k of keys) {
+    const [, key, at] = k.split(':');
+    entries.push({ key, foundAt: new Date(Number(at)).toISOString(), raw: localStorage.getItem(k) });
+  }
+  return { keys, file: { format: 'cbm-calculator-damaged-data', entries } };
+};
+
+export const discardDamagedData = (keys) => keys.forEach(removeKey);
 
 /** Remove a key, ignoring failures. */
 export const removeKey = (key) => {
@@ -218,6 +328,25 @@ export const clearKeys = (keys = ALL_KEYS) => {
   return cleared;
 };
 
+/**
+ * Remove only the shipment that was open, for the crash screen: it is the one that was
+ * being rendered, and wiping every saved shipment to escape one bad record would lose
+ * far more than the crash did. Works on the raw JSON, since nothing else can be trusted
+ * at that point. The single-shipment keys of earlier builds go too.
+ */
+export const dropActiveShipment = () => {
+  clearKeys([STORAGE_KEYS.shipment, STORAGE_KEYS.meta]);
+  const saved = readJSON(STORAGE_KEYS.shipments);
+  if (!Array.isArray(saved?.data)) {
+    removeKey(STORAGE_KEYS.shipments);
+    return;
+  }
+  const activeId = readJSON(STORAGE_KEYS.activeShipment);
+  const found = saved.data.findIndex((s) => s?.id === activeId);
+  const index = found === -1 ? 0 : found;
+  writeJSON(STORAGE_KEYS.shipments, { ...saved, data: saved.data.filter((_, i) => i !== index) });
+};
+
 /* ══════════════════════════════════════════════════════════
    IndexedDB — raw imported row data
    ══════════════════════════════════════════════════════════ */
@@ -336,6 +465,19 @@ export const getRawData = (ids) => {
     {}
   );
 };
+
+/** All stored raw data, for a backup. @returns {Promise<Record<string, object>>} */
+export const getAllRawData = () =>
+  withStore(
+    'readonly',
+    (store, box) => {
+      const req = store.getAll();
+      req.onsuccess = () => {
+        box.value = Object.fromEntries((req.result || []).map((r) => [r.id, r.rawData]));
+      };
+    },
+    {}
+  );
 
 /**
  * Drop raw data for products that no longer exist, so the store cannot grow

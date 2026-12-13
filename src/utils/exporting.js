@@ -43,7 +43,15 @@ export {
   INVOICE_COLUMNS,
 } from './export/rows';
 
-export { exportFileName, localDateStamp, downloadText, downloadBlob, UTF8_BOM } from './export/files';
+export {
+  exportFileName,
+  localDateStamp,
+  downloadText,
+  downloadBlob,
+  UTF8_BOM,
+  MIME,
+  mimeForFile,
+} from './export/files';
 
 /* The option catalogues come from `export/catalog.js`, which is deliberately free
    of any heavy dependency. Re-exporting them from `excel.js` / `csv.js` / `pdf/`
@@ -106,8 +114,8 @@ export const prepareExport = ({
  * Export an Excel workbook.
  *
  * @param {object} args - See `prepareExport`.
- * @param {object} [opts] - `{ sheets, filename }`.
- * @returns {Promise<{filename: string, sheets: string[]}>}
+ * @param {object} [opts] - `{ sheets, filename, output }`.
+ * @returns {Promise<{filename: string, sheets: string[], artifacts: Array<object>}>}
  */
 export const exportExcel = async (args, opts = {}) => {
   const { exportExcel: run } = await import('./export/excel');
@@ -118,8 +126,8 @@ export const exportExcel = async (args, opts = {}) => {
  * Export a CSV of one table.
  *
  * @param {object} args - See `prepareExport`.
- * @param {object} [opts] - `{ table, filename }`.
- * @returns {Promise<{filename: string, table: string, rows: number}>}
+ * @param {object} [opts] - `{ table, filename, output }`.
+ * @returns {Promise<{filename: string, table: string, rows: number, artifacts: Array<object>}>}
  */
 export const exportCSV = async (args, opts = {}) => {
   const { exportCSV: run } = await import('./export/csv');
@@ -130,8 +138,11 @@ export const exportCSV = async (args, opts = {}) => {
  * Export the PDF document suite.
  *
  * @param {object} args - See `prepareExport`.
- * @param {object} [opts] - `{ documents, combined }`.
- * @returns {Promise<{files: string[], warnings: string[], pages: number}>}
+ * @param {object} [opts] - `{ documents, combined, output }`. Pass
+ *   `output: 'blob'` to get `artifacts` back instead of triggering a download —
+ *   that is how `EmailShareModal` gets bytes to attach.
+ * @returns {Promise<{files: string[], warnings: string[], pages: number,
+ *   artifacts: Array<{filename: string, blob: Blob, mime: string}>}>}
  */
 export const exportPDF = async (args, opts = {}) => {
   const { exportPDF: run } = await import('./export/pdf');

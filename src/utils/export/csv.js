@@ -20,7 +20,7 @@ import {
   ITEM_BREAKDOWN_COLUMNS,
   INVOICE_COLUMNS,
 } from './rows';
-import { exportFileName, downloadText, UTF8_BOM } from './files';
+import { exportFileName, downloadText, UTF8_BOM, MIME } from './files';
 import { CSV_TABLES, DEFAULT_CSV_TABLE, findByKey } from './catalog';
 
 /**
@@ -117,7 +117,10 @@ const unparse = async (aoa) => {
  * @param {object} [opts]
  * @param {string} [opts.table='packingList'] - A `CSV_TABLES` key.
  * @param {string} [opts.filename]
- * @returns {Promise<{filename: string, table: string, rows: number}>}
+ * @param {'download'|'blob'} [opts.output='download'] - `'blob'` returns the bytes
+ *   instead of saving them, for the email layer to attach.
+ * @returns {Promise<{filename: string, table: string, rows: number,
+ *   artifacts: Array<{filename: string, blob: Blob, mime: string}>}>}
  * @throws {Error} When the chosen table has nothing to write — the caller turns
  *   that into a notice, because a silently-downloaded empty file is worse.
  */
@@ -151,6 +154,13 @@ export const exportCSV = async (ctx, opts = {}) => {
   }
 
   const filename = opts.filename || exportFileName(spec.base, ctx.meta?.poNumber, 'csv');
-  downloadText(`${UTF8_BOM}${text}`, filename);
-  return { filename, table: spec.key, rows: rowCount };
+  const payload = `${UTF8_BOM}${text}`;
+
+  if (opts.output === 'blob') {
+    const blob = new Blob([payload], { type: MIME.csv });
+    return { filename, table: spec.key, rows: rowCount, artifacts: [{ filename, blob, mime: MIME.csv }] };
+  }
+
+  downloadText(payload, filename);
+  return { filename, table: spec.key, rows: rowCount, artifacts: [] };
 };

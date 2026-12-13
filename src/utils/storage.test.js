@@ -11,6 +11,11 @@ import {
   parseBackup,
   applyBackup,
   clearKeys,
+  dropActiveShipment,
+  readPersisted,
+  hasDamagedData,
+  collectDamagedData,
+  discardDamagedData,
   BACKUP_FORMAT,
 } from './storage';
 
@@ -32,6 +37,8 @@ class MemoryStorage {
   }
   removeItem(k) { this.map.delete(k); }
   clear() { this.map.clear(); }
+  get length() { return this.map.size; }
+  key(i) { return [...this.map.keys()][i] ?? null; }
 }
 
 let store;
@@ -241,5 +248,74 @@ describe('backup round-trip', () => {
 
     expect(readJSON(STORAGE_KEYS.products)).toEqual([{ name: 'Widget', length: 50 }]);
     expect(readJSON(STORAGE_KEYS.meta)).toEqual({ poNumber: 'PO-123' });
+  });
+});
+
+describe('readPersisted', () => {
+  const isArray = (v) => Array.isArray(v);
+  const broken = '{"v":1,"data":[{"name":"Broken tail"';
+
+  it('reads intact data without keeping a copy', () => {
+    store.setItem('cbm-products', '[1]');
+    expect(readPersisted('cbm-products', isArray)).toEqual([1]);
+    expect(readPersisted('missing', isArray)).toBeNull();
+    expect(hasDamagedData()).toBe(false);
+  });
+
+  it('keeps the exact text of data it cannot parse, once', () => {
+    store.setItem('cbm-products', broken);
+    expect(readPersisted('cbm-products', isArray)).toBeNull();
+    readPersisted('cbm-products', isArray);
+    store.setItem('cbm-products', '[]'); // the autosave that used to destroy it
+
+    const { keys, file } = collectDamagedData();
+    expect(file.entries).toHaveLength(1);
+    expect(file.entries[0]).toMatchObject({ key: 'cbm-products', raw: broken });
+
+    discardDamagedData(keys);
+    expect(hasDamagedData()).toBe(false);
+    expect(store.getItem('cbm-products')).toBe('[]');
+  });
+
+  it('returns what it can when only part is unusable, and still keeps a copy', () => {
+    store.setItem('k', '{"a":1}');
+    expect(readPersisted('k', isArray)).toEqual({ a: 1 });
+    expect(hasDamagedData()).toBe(true);
+  });
+
+  it('moves the data when there is no room for a second copy', () => {
+    store.setItem('k', broken);
+    const set = store.setItem.bind(store);
+    store.setItem = (key, v) => {
+      if (store.map.size >= 1) throw new Error('quota exceeded');
+      set(key, v);
+    };
+    readPersisted('k', isArray);
+    expect(collectDamagedData().file.entries[0].raw).toBe(broken);
+  });
+});
+
+describe('dropActiveShipment', () => {
+  const save = (ids, active) => {
+    writeJSON(STORAGE_KEYS.shipments, { v: 1, data: ids.map((id) => ({ id })) });
+    writeJSON(STORAGE_KEYS.activeShipment, active);
+  };
+  const ids = () => readJSON(STORAGE_KEYS.shipments).data.map((s) => s.id);
+
+  it('removes only the open shipment', () => {
+    save(['a', 'b', 'c'], 'b');
+    dropActiveShipment();
+    expect(ids()).toEqual(['a', 'c']);
+  });
+  it('removes the first when the open one is unknown, as that is what was shown', () => {
+    save(['a', 'b'], 'gone');
+    dropActiveShipment();
+    expect(ids()).toEqual(['b']);
+  });
+  it('clears a list it cannot read, and the old single-shipment keys', () => {
+    store.setItem(STORAGE_KEYS.shipments, '{broken');
+    writeJSON(STORAGE_KEYS.shipment, [1]);
+    dropActiveShipment();
+    expect(store.map.size).toBe(0);
   });
 });

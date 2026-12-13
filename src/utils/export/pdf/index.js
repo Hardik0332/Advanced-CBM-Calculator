@@ -15,7 +15,7 @@ import { renderShipmentSummary } from './shipmentSummary';
 import { renderCommercialInvoice } from './commercialInvoice';
 import { orientationFor } from './layout';
 import { prepareFont } from './unicodeFont';
-import { exportFileName } from '../files';
+import { exportFileName, MIME } from '../files';
 import { PDF_DOCUMENTS, defaultDocumentSelection } from '../catalog';
 
 /**
@@ -72,7 +72,11 @@ const renderOne = async ({ jsPDF, autoTable, spec, ctx }) => {
  * @param {object} [opts.documents] - `{ key: boolean }`; defaults to `PDF_DOCUMENTS`.
  * @param {boolean} [opts.combined=true] - One file containing every selected
  *   document, versus one file each.
- * @returns {Promise<{files: string[], warnings: string[], pages: number}>}
+ * @param {'download'|'blob'} [opts.output='download'] - `'blob'` returns the bytes
+ *   instead of saving them, which is what the email layer needs in order to attach
+ *   a document rather than drop it in the Downloads folder.
+ * @returns {Promise<{files: string[], warnings: string[], pages: number,
+ *   artifacts: Array<{filename: string, blob: Blob, mime: string}>}>}
  */
 export const exportPDF = async (ctx, opts = {}) => {
   /* One import for the whole PDF layer. Vite splits this into its own chunk, so
@@ -89,7 +93,20 @@ export const exportPDF = async (ctx, opts = {}) => {
 
   const warnings = [];
   const files = [];
+  const artifacts = [];
   let pages = 0;
+
+  const asBlob = opts.output === 'blob';
+
+  /* The single place a finished document leaves this function. `doc.save()` stays
+     the download path rather than being reimplemented on top of `output('blob')`
+     plus `downloadBlob` — jsPDF's own save handles a few browser quirks, and the
+     render tests stub exactly that method. */
+  const emit = (doc, filename) => {
+    if (asBlob) artifacts.push({ filename, blob: doc.output('blob'), mime: MIME.pdf });
+    else doc.save(filename);
+    files.push(filename);
+  };
 
   const combined = opts.combined !== false;
 
@@ -100,12 +117,10 @@ export const exportPDF = async (ctx, opts = {}) => {
       const { doc, result, fontNotes } = await renderOne({ jsPDF, autoTable, spec, ctx });
       warnings.push(...fontNotes, ...(result.warnings || []));
       pages += result.pages || 0;
-      const filename = exportFileName(spec.base, ctx.meta?.poNumber, 'pdf');
-      doc.save(filename);
-      files.push(filename);
+      emit(doc, exportFileName(spec.base, ctx.meta?.poNumber, 'pdf'));
     }
     // Dedupe: the font warning is identical for every document in one export.
-    return { files, warnings: [...new Set(warnings)], pages };
+    return { files, warnings: [...new Set(warnings)], pages, artifacts };
   }
 
   /* Combined. jsPDF fixes orientation and format at construction, and mixing
@@ -125,19 +140,14 @@ export const exportPDF = async (ctx, opts = {}) => {
 
   specs.forEach((spec, i) => {
     if (i > 0) doc.addPage();
-    const result = spec.render(doc, ctx, { autoTable }) || {};
+    const firstPage = doc.internal.getNumberOfPages();
+    const result = spec.render(doc, ctx, { autoTable, firstPage }) || {};
     warnings.push(...(result.warnings || []));
+    pages += result.pages || 0;
   });
 
-  /* `pageFooters` runs inside each renderer and numbers every page that exists at
-     that moment, so in a combined file the last renderer's pass is the one that
-     stands — and it covers the whole document. Reported from the doc itself rather
-     than summed, which would double-count. */
-  pages = doc.internal.getNumberOfPages();
-
   const filename = exportFileName('shipment-documents', ctx.meta?.poNumber, 'pdf');
-  doc.save(filename);
-  files.push(filename);
+  emit(doc, filename);
 
-  return { files, warnings: [...new Set(warnings)], pages };
+  return { files, warnings: [...new Set(warnings)], pages, artifacts };
 };

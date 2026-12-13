@@ -93,30 +93,60 @@ export const detectDimDelimiter = (samples) => {
   return bestScore > 0 ? best : 'x';
 };
 
+/** One number inside a dimension string, separators included: `50`, `12,5`, `1.200,50`. */
+const DIM_NUMBER = '(?:\\d+(?:[.,]\\d+)*|[.,]\\d+)';
+
+/** Every number in a dimension string, as raw tokens. */
+const dimTokens = (v) => String(v ?? '').match(new RegExp(DIM_NUMBER, 'g')) || [];
+
+/**
+ * Decimal convention of a combined-dimension column, judged over the whole column
+ * so an ambiguous `1,200` is read the same way on every row.
+ *
+ * @param {Array<*>} samples
+ * @returns {'dot-decimal'|'comma-decimal'|null}
+ */
+export const detectDimLocale = (samples) =>
+  detectColumnLocale((samples || []).slice(0, SAMPLE_SIZE).flatMap(dimTokens));
+
 /**
  * Extract L×W×H from a combined dimension string.
+ *
+ * Numbers are matched whole and parsed with the same separator rules as every other
+ * column. Matching bare digits instead read `1,200x800x600` as 200×800×600 — a wrong
+ * volume that looked perfectly plausible.
+ *
  * @param {string} str - e.g. "50x40x30" or "50 cm x 40 cm x 30 cm"
  * @param {string} delimiter - Separator, or 'auto' to detect from this value.
+ * @param {{ locale?: string|null }} [opts] - Column convention, see detectDimLocale.
  * @returns {{ length: number, width: number, height: number } | null}
  */
-export const parseDimensionString = (str, delimiter = 'x') => {
+export const parseDimensionString = (str, delimiter = 'x', opts = {}) => {
   if (!str || typeof str !== 'string') return null;
+  const build = (tokens) => {
+    const [length, width, height] = tokens.map((t) => parseFlexibleNumber(t, opts));
+    return length === null || width === null || height === null
+      ? null
+      : { length, width, height };
+  };
+
   const delim = !delimiter || delimiter === 'auto' ? detectDimDelimiter([str]) : delimiter;
   const esc = delim.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pat = new RegExp(
-    '([\\d]+\\.?[\\d]*)\\s*[a-zA-Z]*\\s*' +
-    esc +
-    '\\s*([\\d]+\\.?[\\d]*)\\s*[a-zA-Z]*\\s*' +
-    esc +
-    '\\s*([\\d]+\\.?[\\d]*)',
-    'i'
+  const gap = `\\s*[a-zA-Z]*\\s*${esc}\\s*`;
+  const m = str.match(
+    new RegExp(`(?<![\\d.,])(${DIM_NUMBER})${gap}(${DIM_NUMBER})${gap}(${DIM_NUMBER})`, 'i')
   );
-  const m = str.match(pat);
-  if (m) return { length: +m[1], width: +m[2], height: +m[3] };
+  if (m) return build([m[1], m[2], m[3]]);
+
   // Loose fallback: any three numbers, which also covers unicode separators.
-  const nums = str.match(/(\d+\.?\d*)/g);
-  if (nums && nums.length >= 3)
-    return { length: +nums[0], width: +nums[1], height: +nums[2] };
+  const tokens = dimTokens(str);
+  if (tokens.length >= 3) return build(tokens.slice(0, 3));
+
+  // `50,40,30` is one token above, but as dimensions it can only be a list.
+  if (tokens.length === 1) {
+    const list = tokens[0].split(',');
+    if (list.length === 3) return build(list);
+  }
   return null;
 };
 
@@ -200,7 +230,12 @@ export const parseFile = async (file) => {
       Papa.parse(file, {
         header: true,
         skipEmptyLines: 'greedy', // also drops rows of only commas
-        worker: true,             // PapaParse built-in worker mode
+        /* Not `worker: true`. Papa builds its worker from its own source text, and once
+           that has been minified for production it misbehaves outside a module: every
+           data row was added to the header list, so no CSV could be imported from the
+           built app — while `npm run dev` worked. Parsing here is quick enough at the
+           25 MB limit, and Excel files are already read on this thread. */
+        worker: false,
         complete: (r) => {
           const { rows, truncated, totalRows } = capRows(r.data || []);
           resolve({ headers: r.meta.fields || [], rows, truncated, totalRows });
@@ -410,7 +445,8 @@ export const buildProductFromRow = (row, mapping, dimConfig, slotIndex, diag) =>
     dimsMapped = true;
     const parsed = parseDimensionString(
       String(row?.[dimConfig.column] ?? ''),
-      dimConfig.delimiter || 'x'
+      dimConfig.delimiter || 'x',
+      { locale: locales[dimConfig.column] }
     );
     if (parsed) {
       length = Math.abs(parsed.length) || 0;
@@ -530,8 +566,8 @@ export const WARN_REASONS = {
   UNKNOWN_UNIT: 'Unrecognised unit',
 };
 
-/** A single shipper above this volume is almost certainly a data error. */
-const MAX_PLAUSIBLE_CBM = 100;
+/** One shipper that would fill a whole 20' container is almost certainly a unit error. */
+const MAX_PLAUSIBLE_CBM = 28;
 /** 20 m in cm — longer than any container. */
 const MAX_PLAUSIBLE_DIM_CM = 2000;
 /** Beyond this length:width ratio the row is probably misaligned columns. */
@@ -624,9 +660,13 @@ export const validateRow = (p, diag = {}) => {
  * @returns {object[]} Products tagged with status / skipReason / warnings.
  */
 export const applyMapping = (rows, mapping, dimConfig = {}) => {
-  const cfg = dimConfig.locales
-    ? dimConfig
-    : { ...dimConfig, locales: detectColumnLocales(rows, mapping) };
+  const cfg = { ...dimConfig, locales: dimConfig.locales || detectColumnLocales(rows, mapping) };
+  if (cfg.combined && cfg.column && cfg.locales[cfg.column] === undefined) {
+    cfg.locales = {
+      ...cfg.locales,
+      [cfg.column]: detectDimLocale((rows || []).map((r) => r?.[cfg.column])),
+    };
+  }
 
   return (rows || []).map((r, i) => {
     const diag = {};

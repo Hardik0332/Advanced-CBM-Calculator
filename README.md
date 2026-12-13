@@ -19,7 +19,7 @@
   <img src="public/favicon.svg" alt="CBM Calculator logo" width="120" height="120" />
 </div>
 
-> A fast, offline-capable web app for logistics professionals to calculate cubic meters (CBM), manage product catalogs, track shipments, and export reports — all in one polished three-panel dashboard. No backend, no sign-up; everything persists locally.
+> A fast web app for logistics professionals to calculate cubic meters (CBM), manage product catalogs, plan shipments, and produce trade documents — all in one three-panel dashboard. Works offline after the first visit. No backend, no sign-up; everything stays in your browser.
 
 ---
 
@@ -45,15 +45,18 @@
 ### 🚢 Active Shipment Management
 - Add products from the calculator or directory with one click
 - Real-time **container fill** progress bar (volume + payload)
-- Supports **20′, 40′, and 40′ High Cube** containers with usable-volume and max-payload limits
+- Supports **20′, 40′, 40′ High Cube, 45′ High Cube**, custom containers and loose cargo (LCL)
+- **Road-legal payload limits** by destination country, not only the container's own rating
 - Overfill warnings with multi-container suggestions
-- PO number / shipment reference field, persisted across sessions
+- **Saved shipments** — keep several, and switch, rename, duplicate or delete them
+- PO number, parties, ports, Incoterm and other document details per shipment
 - Undo toast for all destructive actions — no blocking confirm dialogs
 
 ### 📋 Product Directory
 - Save, search, edit, and delete products
-- Import from **CSV or Excel (.xlsx/.xls)** with a guided 3-step wizard
+- Import from **CSV or Excel** with a guided 3-step wizard, into the directory or straight into a shipment
 - Smart column auto-mapping — recognises common header aliases
+- Warns when dimensions look like the wrong unit, and lets you download any rejected rows
 - Duplicate detection and empty/junk-row filtering on import
 - Manual product entry modal with full dimension and weight fields
 - Per-product CBM breakdown via the summary modal
@@ -62,16 +65,44 @@
 | Mode | Rule |
 |------|------|
 | Ocean FCL | Actual gross weight |
-| Ocean LCL | W/M rule — 1 CBM = 1,000 kg (revenue ton) |
-| Air (IATA) | 1 CBM = 167 kg (÷6,000) |
-| Courier | 1 CBM = 200 kg (÷5,000) |
+| Ocean LCL | Revenue tons: the larger of CBM and tonnes |
+| Air (IATA) | cm³ ÷ 6,000, rounded up to 0.5 kg |
+| Courier | cm³ ÷ 5,000, rounded up to 1 kg |
 
-Chargeable weight = `max(gross, volumetric)` for LCL / Air / Courier.
+Chargeable weight is the larger of gross and volumetric for Air and Courier. Carrier profiles change the divisor and rounding, every rule can be overridden, and the workings behind each figure are shown.
 
 ### 📤 Export
-- **Excel** — full shipment table with CBM breakdown
-- **CSV** — raw data for further processing
-- **PDF** — formatted summary report via jsPDF AutoTable
+- **PDF** — Packing List, Shipment Summary and Commercial Invoice, with your letterhead and logo
+- **Excel** — multi-sheet workbook with every figure
+- **CSV** — one table at a time, for another system to read
+
+### ✉️ Email
+Sends PDF documents through your own mail app — nothing is uploaded:
+- **Share sheet** on phones and browsers that support it
+- **`.eml` draft** with the documents attached, for desktop mail apps
+- **`mailto:` draft** plus a download, as the fallback
+
+New Outlook often refuses the attachment in an `.eml` draft; the app offers the files to attach by hand.
+
+### 📴 Offline and installable
+- After the first visit the whole app works without a connection, including import and export
+- Install it from the browser's address bar or share menu
+- A new version is offered when it is ready, and never applied on its own
+
+### 💾 Backup and restore
+- **Backup** in the header saves every shipment, product, your company profile and the original columns of imported files to one file
+- Restoring shows what the file holds beside what you have now, then replaces it — use it to move to another device
+- If a backup does not fit in the browser, your current data is kept
+
+### ⌨️ Keyboard Shortcuts
+| Keys | Action |
+|---|---|
+| `Ctrl/⌘ + Enter` | Add the form to the shipment, or save the edit |
+| `/` or `Ctrl/⌘ + K` | Search products |
+| `Ctrl/⌘ + I` | Import a file |
+| `Ctrl/⌘ + E` | Export the shipment |
+| `Esc` | Close a dialog |
+| `?` | Show the list |
 
 ### 🌗 Light / Dark / System Theme
 - Warm-neutral palette designed for long working sessions
@@ -82,8 +113,7 @@ Chargeable weight = `max(gross, volumetric)` for LCL / Air / Courier.
 ## 🚀 Getting Started
 
 ### Prerequisites
-- **Node.js** v18 or higher
-- **npm** v9 or higher
+- **Node.js** v20.19+ or v22.12+
 
 ### Installation
 
@@ -108,6 +138,7 @@ npm run build      # Production build → dist/
 npm run preview    # Preview the production build locally
 npm test           # Run unit tests (Vitest)
 npm run lint       # ESLint
+npm run icons      # Regenerate the app icons from public/favicon.svg
 ```
 
 ---
@@ -118,28 +149,32 @@ The app follows a strict MVC-style separation — pure logic in `utils/`, state 
 
 ```
 src/
-├── main.jsx                            # Entry point
-├── App.jsx                             # Orchestration only (~150 lines)
-├── index.css                           # Tailwind + custom CSS
-├── utils/                              # Model layer — pure functions
-│   ├── calculations.js                 # toCm, calcCBM, CONTAINERS, freight modes
-│   ├── fileParser.js                   # CSV / Excel parsing & auto-mapping
-│   ├── exporting.js                    # Excel + PDF export
-│   └── deduplication.js                # compositeKey, mergeProducts
-├── hooks/                              # Controller layer — state
-│   ├── useTheme.js                     # Light / Dark / System theme
-│   └── useShipment.js                  # Shipment state + CRUD
-└── components/                         # View layer — UI
-    ├── icons/Icons.jsx                 # SVG icon components
-    ├── ui/FormInput.jsx                # Reusable numeric input
-    ├── layout/Header.jsx               # Title bar + theme toggle
-    ├── calculator/CustomCBMForm.jsx    # Left panel
-    ├── shipment/ActiveShipment.jsx     # Centre panel
-    ├── directory/ProductDirectory.jsx  # Right panel
-    └── modals/
-        ├── ManualAddModal.jsx          # Manual product entry
-        ├── ImportWizardModal.jsx       # 3-step CSV/Excel wizard
-        └── ProductSummaryModal.jsx     # Per-product CBM breakdown
+├── main.jsx                      # Entry point, fonts, crash boundary
+├── App.jsx                       # Orchestration only
+├── utils/                        # Model — pure functions, no React
+│   ├── calculations.js           # Units, CBM, containers, container plan
+│   ├── freight.js                # Chargeable weight and its workings
+│   ├── countryProfiles.js        # Road limits by destination country
+│   ├── carrierProfiles.js        # Volumetric divisors by carrier
+│   ├── fileParser.js             # CSV / Excel parsing (with headerMap, unitInference)
+│   ├── shipmentItems.js          # Shipment lines and totals
+│   ├── shipmentStore.js          # Saved shipments
+│   ├── schema.js  storage.js     # Validation, migration, persistence
+│   ├── backup.js                 # Backup and restore
+│   ├── share.js                  # Share sheet, .eml and mailto
+│   └── export/                   # Excel, CSV and the PDF documents
+├── hooks/                        # State
+│   ├── useShipment.js            # The open shipment, the form and the directory
+│   ├── useShipments.js           # The list of saved shipments
+│   ├── useCompanyProfile.js      # Letterhead and address book
+│   ├── useAutosave.js            # Delayed saving that survives closing the tab
+│   ├── useKeyboardShortcuts.js
+│   └── useTheme.js
+└── components/
+    ├── calculator/  shipment/  directory/   # The three panels
+    ├── modals/                              # Import, export, email, profile, backup, shortcuts
+    ├── layout/  icons/
+    └── ui/                                  # Modal shell, toasts, crash screen, updates
 ```
 
 ---
@@ -153,6 +188,7 @@ src/
 | CSV parsing | [PapaParse](https://www.papaparse.com/) |
 | Excel parsing | [SheetJS (xlsx)](https://sheetjs.com/) |
 | PDF export | [jsPDF](https://github.com/parallax/jsPDF) + [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) |
+| Offline | [vite-plugin-pwa](https://vite-pwa-org.netlify.app/) (Workbox) |
 | Testing | [Vitest](https://vitest.dev/) |
 | Hosting | [Firebase Hosting](https://firebase.google.com/docs/hosting) |
 
@@ -160,13 +196,20 @@ src/
 
 ## 💾 Data Persistence
 
-The app runs entirely in the browser — no backend required. State persists across sessions using three `localStorage` keys:
+The app runs entirely in the browser — no backend required. State persists across sessions using these `localStorage` keys:
 
 | Key | Contents |
 |---|---|
 | `cbm-theme` | `"light"` \| `"dark"` \| `"system"` |
 | `cbm-products` | Product directory (JSON array) |
-| `cbm-shipment` | Active shipment items + PO number (JSON) |
+| `cbm-shipments` | Every saved shipment: items, PO number, container, freight and document details (JSON) |
+| `cbm-active-shipment` | Which saved shipment is open |
+| `cbm-company` | Company profile, logo and address book (JSON) |
+| `cbm-damaged:…` | A copy of any saved data that could not be read, kept until you download it |
+
+Products, shipments and the company profile are stored as `{ "v": 1, "data": … }`, where `v` is `SCHEMA_VERSION` in `src/utils/schema.js`. The original columns of imported files are kept in IndexedDB (`cbm-calculator`).
+
+Data lives only in the browser it was entered in. Clearing that browser's site data deletes it, so download a backup now and then.
 
 ---
 

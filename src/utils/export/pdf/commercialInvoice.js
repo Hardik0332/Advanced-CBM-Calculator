@@ -32,7 +32,7 @@ const partyLines = (party) =>
  * @param {Function} deps.autoTable
  * @returns {object} `{ pages, warnings }`
  */
-export const renderCommercialInvoice = (doc, ctx, { autoTable }) => {
+export const renderCommercialInvoice = (doc, ctx, { autoTable, firstPage = 1 }) => {
   const meta = ctx.meta || {};
   const money = ctx.invoiceTotals;
   const currency = money.currency;
@@ -207,6 +207,7 @@ export const renderCommercialInvoice = (doc, ctx, { autoTable }) => {
 
   return {
     pages: pageFooters(doc, {
+      firstPage,
       left:
         `Commercial Invoice${meta.invoiceNo ? ` ${meta.invoiceNo}` : ''}` +
         ` · generated ${new Date().toLocaleString()}`,

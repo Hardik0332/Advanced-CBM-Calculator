@@ -1,7 +1,7 @@
 /**
  * Unit conversion & CBM calculation helpers.
  */
-import { safeNum, safeNonNegative } from './numbers';
+import { safeNum, safeNonNegative, trimFloat } from './numbers';
 
 /**
  * Convert a dimension value to centimeters.
@@ -70,9 +70,13 @@ export const calcCBM = (l, w, h, u) => {
   return Number.isFinite(cm) ? cm / 1_000_000 : 0;
 };
 
+/** Up to 4 decimals, dropping trailing zeros down to `min`: 0.0144, but 0.0600 → 0.06. */
+const upTo4dp = (n, min) => n.toFixed(4).replace(new RegExp(`(\\.\\d{${min}}\\d*?)0+$`), '$1');
+
 /**
  * Adaptive CBM formatter — prevents 0.00 for small pharmaceutical/medical items.
- * Uses more decimal places only when the value is too small for 2dp to be meaningful.
+ * Below 1 m³ it shows the decimals the value has, to 4 places: a 0.0144 m³ carton
+ * rounded to 0.01 is 30% out, and a user multiplying it up gets a wrong load.
  *
  * Hardened against non-finite and negative input: NaN/Infinity and negative
  * volumes are meaningless here and previously rendered as "Infinity" or
@@ -86,6 +90,7 @@ export const fmtCBM = (v) => {
   if (!Number.isFinite(n) || n <= 0) return '0.0000';
   if (n < 0.0001) return n.toFixed(6);
   if (n < 0.01) return n.toFixed(4);
+  if (n < 1) return upTo4dp(n, 2);
   return n.toFixed(2);
 };
 
@@ -99,7 +104,8 @@ export const fmtCBM = (v) => {
 export const fmtCBMPrecise = (v) => {
   const n = Number(v);
   if (!Number.isFinite(n) || n <= 0) return '0.000';
-  return n < 0.001 ? n.toFixed(5) : n.toFixed(3);
+  if (n < 0.001) return n.toFixed(5);
+  return n < 1 ? upTo4dp(n, 3) : n.toFixed(3);
 };
 
 /**
@@ -272,6 +278,12 @@ export const normalizeFreightMode = (m) => {
 };
 
 /**
+ * Boxes needed for `amount` at `capacity` each, at least one. Float noise is trimmed
+ * first: 28.000000000000004 m³ fits one 28 m³ container, it does not need two.
+ */
+const boxesFor = (amount, capacity) => Math.max(1, Math.ceil(trimFloat(amount / capacity)));
+
+/**
  * Plan how many containers a load needs against an already-resolved container,
  * considering volume, the container's own payload rating, and — when the lane has
  * one — the **road-legal** payload.
@@ -302,8 +314,8 @@ export const normalizeFreightMode = (m) => {
  * @returns {object} Plan with counts, the binding constraint, fill and margins.
  */
 export const planContainers = (totals, container, opts = {}) => {
-  const cbm = safeNonNegative(totals?.cbm);
-  const grossWeight = safeNonNegative(totals?.grossWeight);
+  const cbm = trimFloat(safeNonNegative(totals?.cbm));
+  const grossWeight = trimFloat(safeNonNegative(totals?.grossWeight));
 
   if (!container) {
     return {
@@ -360,14 +372,14 @@ export const planContainers = (totals, container, opts = {}) => {
 
   // safeNonNegative above guards against a NaN total reaching Math.ceil, which
   // would otherwise yield NaN and render as "NaN containers".
-  const byVolume = capCbm > 0 ? Math.max(1, Math.ceil(cbm / capCbm)) : 0;
-  const byWeight = isoPayloadKg > 0 ? Math.max(1, Math.ceil(grossWeight / isoPayloadKg)) : 0;
+  const byVolume = capCbm > 0 ? boxesFor(cbm, capCbm) : 0;
+  const byWeight = isoPayloadKg > 0 ? boxesFor(grossWeight, isoPayloadKg) : 0;
   const byRoad =
     roadPayloadCapKg !== null && roadPayloadCapKg > 0
-      ? Math.max(1, Math.ceil(grossWeight / roadPayloadCapKg))
+      ? boxesFor(grossWeight, roadPayloadCapKg)
       : 0;
   // One payload axis drives the count, using whichever cap governs.
-  const byPayload = payloadCapKg > 0 ? Math.max(1, Math.ceil(grossWeight / payloadCapKg)) : 0;
+  const byPayload = payloadCapKg > 0 ? boxesFor(grossWeight, payloadCapKg) : 0;
   const count = Math.max(1, byVolume, byPayload);
 
   const capacityCbm = capCbm * count;

@@ -83,9 +83,11 @@ const resolveSeparators = (token, hint = null) => {
     else if (commas > 1) body = asGrouping(',');
     else {
       const after = body.length - body.indexOf(',') - 1;
+      // Nobody groups thousands under a leading zero: `0,800` can only be 0.8.
+      const leadingZero = /^[+-]?0,/.test(body);
       // `1,234` is ambiguous — English grouping is the more common convention in
       // trade data, so default to grouping. `1,5` / `1,2345` must be decimal.
-      body = after === 3 ? asGrouping(',') : asDecimal(',');
+      body = after === 3 && !leadingZero ? asGrouping(',') : asDecimal(',');
     }
   } else if (dots > 0) {
     // A lone dot stays decimal: that matches both JS-native parsing and metric
@@ -194,7 +196,8 @@ export const detectColumnLocale = (samples) => {
     if (dots > 1) { commaVotes += 1; continue; }   // dots used for grouping
     if (commas === 1) {
       const after = s.length - s.indexOf(',') - 1;
-      if (after !== 3) commaVotes += 2;            // `1,5` — comma must be decimal
+      // `1,5` and `0,800` — comma must be decimal
+      if (after !== 3 || /^[+-]?0,/.test(s)) commaVotes += 2;
       continue;
     }
     if (dots === 1) {

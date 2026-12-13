@@ -152,7 +152,7 @@ const containerPlan = (cur, ctx) => {
  * @param {Function} deps.autoTable
  * @returns {object} `{ pages }`
  */
-export const renderShipmentSummary = (doc, ctx, { autoTable }) => {
+export const renderShipmentSummary = (doc, ctx, { autoTable, firstPage = 1 }) => {
   const meta = ctx.meta || {};
 
   const drawHead = (cur) =>
@@ -259,6 +259,7 @@ export const renderShipmentSummary = (doc, ctx, { autoTable }) => {
 
   return {
     pages: pageFooters(doc, {
+      firstPage,
       left: `Shipment Summary${meta.poNumber ? ` · ${meta.poNumber}` : ''} · generated ${new Date().toLocaleString()}`,
     }),
   };
