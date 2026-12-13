@@ -113,6 +113,9 @@ function App() {
     handleRemove,
     handleQuantityChange,
     updateItemTradeField,
+    loading,
+    updateLoading,
+    setItemLoading,
     handleEditItem,
     handleDuplicateItem,
     clearShipment,
@@ -216,6 +219,9 @@ function App() {
             handleRemove={handleRemove}
             handleQuantityChange={handleQuantityChange}
             updateItemTradeField={updateItemTradeField}
+            loading={loading}
+            updateLoading={updateLoading}
+            setItemLoading={setItemLoading}
             handleEditItem={handleEditItem}
             handleDuplicateItem={handleDuplicateItem}
             clearShipment={clearShipment}

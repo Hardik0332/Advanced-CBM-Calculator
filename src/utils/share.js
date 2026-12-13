@@ -127,37 +127,56 @@ export const shareCapabilities = ({ files = [] } = {}) => {
   };
 };
 
-/** The delivery tiers, in the order they are tried. */
+/**
+ * The ways to send, in the order they are offered.
+ *
+ * `direct` ones open a message that is already written: address, subject and text go in
+ * a link. No link can carry a file — browsers and mail services both forbid it — so the
+ * document is downloaded beside it for the user to drop in. `share` and `eml` are the
+ * two that do carry the file.
+ */
 export const DELIVERY_METHODS = [
-  {
-    key: 'share',
-    label: 'Share sheet',
-    hint: 'Hands the file to your mail or messaging app',
-  },
-  {
-    key: 'eml',
-    label: 'Open in mail app',
-    hint: 'Downloads a draft with the document already attached',
-  },
-  {
-    key: 'mailto',
-    label: 'Draft + download',
-    hint: 'Opens a draft; attach the downloaded file yourself',
-  },
+  { key: 'share', label: 'Share', action: 'Share', hint: 'Passes the PDF to an app on this device' },
+  { key: 'gmail', label: 'Gmail', action: 'Open Gmail', hint: 'Opens in your browser', direct: true },
+  { key: 'outlook', label: 'Outlook', action: 'Open Outlook', hint: 'Work or school account, in your browser', direct: true },
+  { key: 'outlookLive', label: 'Outlook.com', action: 'Open Outlook.com', hint: 'Personal account, in your browser', direct: true },
+  { key: 'mailto', label: 'Mail app', action: 'Open mail app', hint: 'Outlook, Apple Mail or another app on this device', direct: true },
+  { key: 'eml', label: 'Draft file', action: 'Download draft file', hint: 'A file to open in classic Outlook, PDF already inside' },
 ];
 
+export const isDirect = (key) => Boolean(DELIVERY_METHODS.find((m) => m.key === key)?.direct);
+
+/** Guess the mail service from the sender's own address. */
+const serviceFor = (email) => {
+  const domain = String(email || '').toLowerCase().split('@')[1] || '';
+  if (/^(gmail|googlemail)\.com$/.test(domain)) return 'gmail';
+  if (/^(outlook|hotmail|live|msn)\./.test(domain)) return 'outlookLive';
+  // A company domain could be on either service, but the device's own app knows which.
+  return 'mailto';
+};
+
 /**
- * Pick the best tier for what this browser can do.
+ * Which way to send, until the user says otherwise.
  *
- * @param {object} caps - A `shareCapabilities` result.
+ * What they used last wins. After that, the share sheet on a phone — the only route there
+ * that attaches the file — and on a computer whichever service their address points to.
+ *
+ * @param {{shareFiles?: boolean}} caps
  * @param {object} [opts]
  * @param {boolean} [opts.hasAttachments=true]
- * @returns {'share'|'eml'|'mailto'}
+ * @param {string|null} [opts.last] - The method used last time.
+ * @param {boolean} [opts.touch] - A phone or tablet.
+ * @param {string} [opts.sender] - The sender's address.
  */
-export const pickDeliveryMethod = (caps, { hasAttachments = true } = {}) => {
-  if (!hasAttachments) return 'mailto'; // Nothing to attach: an .eml would be a pointless download.
-  if (caps?.shareFiles) return 'share';
-  return 'eml';
+export const pickDeliveryMethod = (
+  caps,
+  { hasAttachments = true, last = null, touch = false, sender = '' } = {}
+) => {
+  const canShare = Boolean(caps?.shareFiles) && hasAttachments;
+  const known = DELIVERY_METHODS.some((m) => m.key === last);
+  if (known && (last !== 'share' || canShare)) return last;
+  if (canShare && touch) return 'share';
+  return serviceFor(sender);
 };
 
 /* ───────────────────────────── Message text ───────────────────────────── */
@@ -311,43 +330,86 @@ export const MAILTO_MAX_LENGTH = 1900;
 /** Appended when the body had to be cut, so a short summary is never mistaken for the whole one. */
 export const MAILTO_TRUNCATION_NOTICE =
   '\n\n[Summary shortened to fit your mail app. The full figures are in the attached document.]';
+const TRUNCATION_NOTICE_NO_FILE = '\n\n[Summary shortened to fit the message.]';
 
 /** Percent-encode one address, leaving the `,` that separates a list alone. */
 const encodeAddressList = (addresses) => addresses.map((a) => encodeURIComponent(a)).join(',');
 
 /**
- * Build a `mailto:` URL, shortening the body until the whole thing fits.
+ * How each direct route writes its link.
  *
+ * `maxLength` is the whole URL. Gmail answers up to about 8,000 characters and refuses
+ * 12,000, and being signed out wraps the link inside another, hence the margin. Outlook
+ * on the web passes a long link through its sign-in page, where only short ones came out
+ * the other side in testing.
+ */
+const COMPOSE = {
+  mailto: {
+    maxLength: MAILTO_MAX_LENGTH,
+    base: (to) => `mailto:${to}`,
+    fields: { cc: 'cc', subject: 'subject', body: 'body' },
+    /* RFC 6068 requires CRLF for a line break in the body. A bare `%0A` is what
+       `encodeURIComponent` produces from a JS newline, and Outlook renders the
+       whole body as one run-on line when it gets one. */
+    newline: '\r\n',
+  },
+  gmail: {
+    maxLength: 6000,
+    base: (to) => `https://mail.google.com/mail/?view=cm&fs=1&to=${to}`,
+    fields: { cc: 'cc', subject: 'su', body: 'body' },
+    newline: '\n',
+  },
+  outlook: {
+    maxLength: MAILTO_MAX_LENGTH,
+    base: (to) => `https://outlook.office.com/mail/deeplink/compose?to=${to}`,
+    fields: { cc: 'cc', subject: 'subject', body: 'body' },
+    newline: '\n',
+  },
+  outlookLive: {
+    maxLength: MAILTO_MAX_LENGTH,
+    base: (to) => `https://outlook.live.com/mail/0/deeplink/compose?to=${to}`,
+    fields: { cc: 'cc', subject: 'subject', body: 'body' },
+    newline: '\n',
+  },
+};
+
+/**
+ * Build the link that opens a written message, shortening the body until it fits.
+ *
+ * @param {'mailto'|'gmail'|'outlook'|'outlookLive'} service
  * @param {object} args
  * @param {string[]} [args.to]
  * @param {string[]} [args.cc]
  * @param {string} [args.subject]
  * @param {string} [args.body]
  * @param {number} [args.maxLength]
+ * @param {boolean} [args.attached=true] - Whether a document goes with it, which decides
+ *   what a shortened message may promise.
  * @returns {{url: string, truncated: boolean, length: number, body: string,
  *   dropped: string[]}} `dropped` names the fields shed to make the cap, in the
  *   order they were given up: `'body'`, then `'subject'`, then `'cc'`.
  */
-export const buildMailtoUrl = ({
-  to = [],
-  cc = [],
-  subject = '',
-  body = '',
-  maxLength = MAILTO_MAX_LENGTH,
-} = {}) => {
+export const buildComposeUrl = (
+  service,
+  { to = [], cc = [], subject = '', body = '', maxLength, attached = true } = {}
+) => {
+  const { base, fields, newline, maxLength: serviceMax } = COMPOSE[service];
+  const cap = maxLength ?? serviceMax;
+  const notice = attached ? MAILTO_TRUNCATION_NOTICE : TRUNCATION_NOTICE_NO_FILE;
+
   const build = (text, { withSubject = true, withCc = true } = {}) => {
     const params = [];
-    if (cc.length && withCc) params.push(`cc=${encodeAddressList(cc)}`);
-    if (subject && withSubject) params.push(`subject=${encodeURIComponent(subject)}`);
-    /* RFC 6068 requires CRLF for a line break in the body. A bare `%0A` is what
-       `encodeURIComponent` produces from a JS newline, and Outlook renders the
-       whole body as one run-on line when it gets one. */
-    if (text) params.push(`body=${encodeURIComponent(text.replace(/\r\n?|\n/g, '\r\n'))}`);
-    return `mailto:${encodeAddressList(to)}${params.length ? `?${params.join('&')}` : ''}`;
+    if (cc.length && withCc) params.push(`${fields.cc}=${encodeAddressList(cc)}`);
+    if (subject && withSubject) params.push(`${fields.subject}=${encodeURIComponent(subject)}`);
+    if (text) {
+      params.push(`${fields.body}=${encodeURIComponent(text.replace(/\r\n?|\n/g, newline))}`);
+    }
+    const start = base(encodeAddressList(to));
+    return params.length ? `${start}${start.includes('?') ? '&' : '?'}${params.join('&')}` : start;
   };
 
   const full = build(body);
-  if (full.length <= maxLength) {
+  if (full.length <= cap) {
     return { url: full, truncated: false, length: full.length, body, dropped: [] };
   }
 
@@ -360,8 +422,10 @@ export const buildMailtoUrl = ({
   let best = '';
   while (low <= high) {
     const mid = Math.floor((low + high) / 2);
-    const candidate = `${body.slice(0, mid)}${MAILTO_TRUNCATION_NOTICE}`;
-    if (build(candidate).length <= maxLength) {
+    // Never between the two halves of an emoji: half of one cannot be encoded at all.
+    const start = body.slice(0, mid).replace(/[\uD800-\uDBFF]$/, '');
+    const candidate = `${start}${notice}`;
+    if (build(candidate).length <= cap) {
       best = candidate;
       low = mid + 1;
     } else {
@@ -371,12 +435,12 @@ export const buildMailtoUrl = ({
 
   /* Cut back to a line boundary so the body never ends mid-figure — "Gross Weight
      (kg): 14" is worse than stopping one line earlier. */
-  const kept = best.slice(0, best.length - MAILTO_TRUNCATION_NOTICE.length);
+  const kept = best.slice(0, best.length - notice.length);
   const lastBreak = kept.lastIndexOf('\n');
   const trimmed = lastBreak > 0 ? kept.slice(0, lastBreak) : kept;
-  const finalBody = `${trimmed}${MAILTO_TRUNCATION_NOTICE}`;
+  const finalBody = `${trimmed}${notice}`;
   const url = build(finalBody);
-  if (url.length <= maxLength) {
+  if (url.length <= cap) {
     /* Nothing is in `dropped`: the body was shortened, not given up, and `truncated`
        already says so. Overstating it here would have the UI tell the user a field
        vanished when it is sitting in front of them. */
@@ -402,7 +466,7 @@ export const buildMailtoUrl = ({
   for (const step of fallbacks) {
     const candidate = build('', step.opts);
     last = { url: candidate, truncated: true, length: candidate.length, body: '', dropped: step.dropped };
-    if (candidate.length <= maxLength) return last;
+    if (candidate.length <= cap) return last;
   }
 
   /* Even `mailto:` plus the bare recipient list overruns. Nothing is left to shed
@@ -410,6 +474,9 @@ export const buildMailtoUrl = ({
      length honestly — the caller can see it broke the cap. */
   return last;
 };
+
+/** A `mailto:` link. See `buildComposeUrl`. */
+export const buildMailtoUrl = (args) => buildComposeUrl('mailto', args);
 
 /** What each shed field is called in the user's words. Keep in step with the ladder above. */
 const MAILTO_LOST = { body: 'the summary', subject: 'the subject line', cc: 'the Cc addresses' };
@@ -427,15 +494,16 @@ const MAILTO_LOST = { body: 'the summary', subject: 'the subject line', cc: 'the
  * @param {string[]} [dropped]
  * @returns {string|null}
  */
-export const mailtoNote = (truncated, dropped) => {
+export const mailtoNote = (truncated, dropped, attached = true) => {
+  const full = attached ? ' The full figures are in the attachment.' : '';
   if (!truncated) return null;
   const lost = (dropped || []).map((field) => MAILTO_LOST[field]).filter(Boolean);
   /* Empty means the body was shortened rather than given up — the text is in front of
      them, and MAILTO_TRUNCATION_NOTICE inside it already explains the cut. */
   if (!lost.length) {
-    return 'The summary was shortened: mail apps cap how much text a link can carry. The full figures are in the attachment.';
+    return `The summary was shortened: mail apps cap how much text a link can carry.${full}`;
   }
-  return `Your mail app caps how long a link can be, so the draft opened without ${listPhrase(lost)}. Add ${lost.length > 1 ? 'them' : 'it'} before sending — the full figures are in the attachment.`;
+  return `Your mail app caps how long a link can be, so the draft opened without ${listPhrase(lost)}. Add ${lost.length > 1 ? 'them' : 'it'} before sending.${full}`;
 };
 
 /* ───────────────────────── RFC 5322 / MIME .eml ───────────────────────── */

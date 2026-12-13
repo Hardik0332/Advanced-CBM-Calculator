@@ -48,9 +48,19 @@
 - Supports **20′, 40′, 40′ High Cube, 45′ High Cube**, custom containers and loose cargo (LCL)
 - **Road-legal payload limits** by destination country, not only the container's own rating
 - Overfill warnings with multi-container suggestions
+- **3D loading view** — see below
 - **Saved shipments** — keep several, and switch, rename, duplicate or delete them
 - PO number, parties, ports, Incoterm and other document details per shipment
 - Undo toast for all destructive actions — no blocking confirm dialogs
+
+### 📦 3D Loading View
+- Places **every carton by its real size**, so it catches loads that fit by volume but not in practice
+- Loose cartons or **pallets** (Euro, Standard, Asia, US), with your own height and weight limits
+- Per product: **This side up** and **Nothing on top**. Heavier cartons never go on lighter ones
+- **Loading steps** to follow at the dock, and how many more of each product would still fit
+- Fill, weight, free length at the doors, and front-to-back weight balance for each container
+- Any container, or a custom truck by its inside length, width and height
+- Save the picture as PNG. Sizes are taken as exact, so leave a little spare for bulging cartons
 
 ### 📋 Product Directory
 - Save, search, edit, and delete products
@@ -78,12 +88,12 @@ Chargeable weight is the larger of gross and volumetric for Air and Courier. Car
 - **CSV** — one table at a time, for another system to read
 
 ### ✉️ Email
-Sends PDF documents through your own mail app — nothing is uploaded:
-- **Share sheet** on phones and browsers that support it
-- **`.eml` draft** with the documents attached, for desktop mail apps
-- **`mailto:` draft** plus a download, as the fallback
+Opens a finished message — recipient, subject and shipment summary filled in — in the mail service you already use, ready to send:
+- **Gmail**, **Outlook** (work or personal) in the browser, or the **mail app** on your device
+- The PDF downloads beside it for you to drag in, since no link can carry a file. Untick it to send the summary alone, with no download
+- **Share** on phones, and a **draft file** for classic Outlook, both with the PDF already attached
 
-New Outlook often refuses the attachment in an `.eml` draft; the app offers the files to attach by hand.
+Your choice is remembered. Nothing is uploaded; your own mail account sends the message.
 
 ### 📴 Offline and installable
 - After the first visit the whole app works without a connection, including import and export
@@ -162,6 +172,8 @@ src/
 │   ├── shipmentStore.js          # Saved shipments
 │   ├── schema.js  storage.js     # Validation, migration, persistence
 │   ├── backup.js                 # Backup and restore
+│   ├── packing.js                # Places cartons in a container or on a pallet
+│   ├── loadPlan.js               # Loading plan: pallets, containers, steps, spare room
 │   ├── share.js                  # Share sheet, .eml and mailto
 │   └── export/                   # Excel, CSV and the PDF documents
 ├── hooks/                        # State
@@ -174,6 +186,7 @@ src/
 └── components/
     ├── calculator/  shipment/  directory/   # The three panels
     ├── modals/                              # Import, export, email, profile, backup, shortcuts
+    ├── load/                                # 3D loading view (three.js, loaded on demand)
     ├── layout/  icons/
     └── ui/                                  # Modal shell, toasts, crash screen, updates
 ```
@@ -189,6 +202,7 @@ src/
 | CSV parsing | [PapaParse](https://www.papaparse.com/) |
 | Excel parsing | [SheetJS (xlsx)](https://sheetjs.com/) |
 | PDF export | [jsPDF](https://github.com/parallax/jsPDF) + [jsPDF-AutoTable](https://github.com/simonbengtsson/jsPDF-AutoTable) |
+| 3D view | [three.js](https://threejs.org/), loaded on demand |
 | Offline | [vite-plugin-pwa](https://vite-pwa-org.netlify.app/) (Workbox) |
 | Testing | [Vitest](https://vitest.dev/) |
 | Hosting | [Firebase Hosting](https://firebase.google.com/docs/hosting) |

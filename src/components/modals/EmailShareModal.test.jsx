@@ -186,26 +186,25 @@ describe('EmailShareModal renders', () => {
     expect(html).toContain('Nothing selected');
   });
 
-  it('withdraws the share tier where the platform has no file sharing', () => {
-    /* Node has no `navigator.share`, which is the same shape as desktop Chrome — the
-       majority case. The panel must not offer a button whose action cannot run. */
+  it('offers each mail service, and no share button where sharing files is impossible', () => {
+    /* Node has no `navigator.share`, which is the same shape as desktop Firefox. The panel
+       must not offer a button whose action cannot run. */
     const html = render();
-    expect(html).toContain('Open in mail app');
-    expect(html).toContain('Draft + download');
-    expect(html).not.toContain('Share sheet');
+    for (const key of ['gmail', 'outlook', 'outlookLive', 'mailto', 'eml']) {
+      expect(html).toContain(`mail-method-${key}`);
+    }
+    expect(html).not.toContain('mail-method-share');
   });
 
-  it('marks the fallback route as the best one available here', () => {
+  it('starts on a way that opens the message, not one that downloads a draft', () => {
     const html = render();
-    expect(html).toContain('Best here');
-    // And the primary action names what will actually happen, not a generic "Send".
-    expect(html).toContain('Download mail draft');
+    expect(html).toMatch(/Open mail app<\/button>/);
+    expect(html).not.toMatch(/Download draft file<\/button>/);
+    expect(html).toContain('Download the PDF to attach');
   });
 
-  it('points at the clipboard for the webmail clients no tier can reach', () => {
-    const html = render();
-    expect(html).toContain('Copy summary');
-    expect(html).toContain('Gmail web');
+  it('still reaches services without a button of their own', () => {
+    expect(render()).toContain('Copy message');
   });
 
   it('survives an empty shipment rather than throwing on a missing total', () => {

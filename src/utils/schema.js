@@ -191,6 +191,9 @@ export const normalizeShipmentItem = (raw, index = 0) => {
 
   return {
     ...base,
+    // How it may be loaded. Absent means the cautious way: upright, and fine to stack on.
+    ...(raw.canTilt === true && { canTilt: true }),
+    ...(raw.noStack === true && { noStack: true }),
     id: str(raw.id) || genId('item'),
     name: str(raw.name) || 'Custom Item',
     description: str(raw.description),
@@ -270,6 +273,10 @@ export const normalizeMeta = (raw) => {
           label: str(raw.customContainer.label),
           cbm: Math.min(safeNonNegative(raw.customContainer.cbm), MAX_DIMENSION),
           maxPayloadKg: weight(raw.customContainer.maxPayloadKg),
+          // Inside size, for the loading view. Optional.
+          lengthCm: dim(raw.customContainer.lengthCm),
+          widthCm: dim(raw.customContainer.widthCm),
+          heightCm: dim(raw.customContainer.heightCm),
         }
       : null,
     /* Rule-profile selections. Kept as plain strings; `countryProfiles.js` and

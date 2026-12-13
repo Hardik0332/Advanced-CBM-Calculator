@@ -186,7 +186,9 @@ export const NO_CONTAINER = 'none';
 export const CUSTOM_CONTAINER = 'custom';
 
 /** Empty custom-container record, so the UI always has a shape to spread. */
-export const EMPTY_CUSTOM_CONTAINER = { label: '', cbm: 0, maxPayloadKg: 0 };
+export const EMPTY_CUSTOM_CONTAINER = {
+  label: '', cbm: 0, maxPayloadKg: 0, lengthCm: 0, widthCm: 0, heightCm: 0,
+};
 
 /** Every value the container selector may hold, in display order. */
 export const CONTAINER_OPTIONS = [
@@ -212,7 +214,10 @@ export const resolveContainer = (containerType, custom = null) => {
   if (containerType === NO_CONTAINER) return null;
 
   if (containerType === CUSTOM_CONTAINER) {
-    const cbm = safeNonNegative(custom?.cbm);
+    const [l, w, h] = [custom?.lengthCm, custom?.widthCm, custom?.heightCm].map((v) => safeNonNegative(v));
+    const sized = l > 0 && w > 0 && h > 0;
+    // Inside dimensions give the volume when no usable figure was typed.
+    const cbm = safeNonNegative(custom?.cbm) || (sized ? calcCBM(l, w, h, 'cm') : 0);
     const maxPayloadKg = safeNonNegative(custom?.maxPayloadKg);
     // Neither capacity entered yet — behave exactly like "no container" rather
     // than reporting a 0 m³ container that is infinitely overfull.
@@ -224,6 +229,7 @@ export const resolveContainer = (containerType, custom = null) => {
       short: label || 'Custom',
       cbm,
       maxPayloadKg,
+      ...(sized && { internalCm: { l, w, h } }),
       isCustom: true,
     };
   }

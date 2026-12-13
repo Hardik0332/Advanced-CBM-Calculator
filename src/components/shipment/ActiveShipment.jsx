@@ -1,7 +1,7 @@
 /**
  * ActiveShipment — Middle panel with shipment items, totals, container fill, and freight mode.
  */
-import { useState, useMemo, memo } from 'react';
+import { useState, useMemo, useDeferredValue, memo } from 'react';
 import {
   TruckIcon,
   BoxIcon,
@@ -28,6 +28,8 @@ import ShipmentSwitcher from './ShipmentSwitcher';
 import FreightWorkings from './FreightWorkings';
 import ShipmentRulesPanel from './ShipmentRulesPanel';
 import ShipmentDetailsPanel from './ShipmentDetailsPanel';
+import LoadPlanModal from '../load/LoadPlanModal';
+import { DEFAULT_LOADING, buildLoadPlan } from '../../utils/loadPlan';
 import ExportModal from '../modals/ExportModal';
 import EmailShareModal from '../modals/EmailShareModal';
 
@@ -118,6 +120,9 @@ const ActiveShipment = memo(({
   handleRemove,
   handleQuantityChange,
   updateItemTradeField,
+  loading = DEFAULT_LOADING,
+  updateLoading,
+  setItemLoading,
   handleEditItem,
   handleDuplicateItem,
   clearShipment,
@@ -172,6 +177,26 @@ const ActiveShipment = memo(({
      the road limit rather than at the unreachable ISO rating. */
   const payloadCapKg = containerPlan?.payloadCapKg || cont?.maxPayloadKg || 0;
   const overWeight = payloadCapKg ? totals.grossWeight - payloadCapKg : 0;
+  const [loadOpen, setLoadOpen] = useState(false);
+  /* The real answer beside the volume estimate: every carton placed, in a container this
+     size. Deferred so it never holds up typing, kept short, and skipped for the rare
+     shipment long enough to be noticed. */
+  const [laterItems, laterContainer] = [useDeferredValue(shipment), useDeferredValue(container)];
+  const realFit = useMemo(() => {
+    if (laterItems.length === 0 || laterItems.length > 150) return null;
+    const plan = buildLoadPlan({
+      items: laterItems, container: laterContainer, payloadKg: payloadCapKg, loading, budgetMs: 60,
+    });
+    if (!plan || plan.containers.length === 0) return null;
+    const sum = (list) => list.reduce((n, l) => n + l.qty, 0);
+    return {
+      count: plan.containers.length,
+      name: laterContainer.short,
+      // Having no size is missing information, not a failure to fit.
+      unsized: sum(plan.leftOut.filter((l) => l.reason === 'dims')),
+      left: sum(plan.leftOut.filter((l) => l.reason !== 'dims')),
+    };
+  }, [laterItems, laterContainer, payloadCapKg, loading]);
   const roadCapped = containerPlan?.payloadCapSource === 'road';
   const billed = billedFigure(freight);
   const isCustom = containerType === CUSTOM_CONTAINER;
@@ -543,6 +568,21 @@ const ActiveShipment = memo(({
                 </select>
               </div>
 
+              <button
+                id="load-plan-btn"
+                type="button"
+                onClick={() => setLoadOpen(true)}
+                className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left bg-accent-50 dark:bg-accent-900/30 border border-accent-200 dark:border-accent-800 hover:border-accent-400 dark:hover:border-accent-600"
+              >
+                <span className="text-xs font-bold text-accent-700 dark:text-accent-300">3D loading view</span>
+                <span className={`text-[11px] font-semibold text-right ${realFit && realFit.count > (containerPlan?.count || 0) && containerPlan?.applicable ? 'text-amber-700 dark:text-amber-400' : 'text-surface-600 dark:text-surface-300'}`}>
+                  {realFit
+                    ? (realFit.left > 0 ? `${realFit.left.toLocaleString()} cartons don’t fit` : `Carton by carton: fits in ${realFit.count} × ${realFit.name}`) +
+                      (realFit.unsized > 0 ? `, ${realFit.unsized.toLocaleString()} without sizes` : '')
+                    : 'See how it fits'}
+                </span>
+              </button>
+
               {/* Custom capacity — a rail wagon, a truck, a part-chartered hold.
                   Either field may be left blank; a blank one simply stops
                   constraining the plan rather than reporting a zero-capacity box. */}
@@ -790,6 +830,23 @@ const ActiveShipment = memo(({
           </div>
         )}
       </div>
+
+      <LoadPlanModal
+        isOpen={loadOpen}
+        onClose={() => setLoadOpen(false)}
+        shipment={shipment}
+        container={container}
+        containerType={containerType}
+        setContainerType={setContainerType}
+        customContainer={customContainer}
+        updateCustomContainer={updateCustomContainer}
+        payloadKg={payloadCapKg}
+        estimate={containerPlan?.count || 0}
+        loading={loading}
+        updateLoading={updateLoading}
+        setItemLoading={setItemLoading}
+        poNumber={poNumber}
+      />
 
       <ExportModal
         isOpen={outbound === 'export'}

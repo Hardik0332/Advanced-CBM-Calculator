@@ -244,6 +244,7 @@ export function useShipment() {
     destinationCountry,
     carrierProfile,
     ruleOverrides,
+    loading,
     trade,
   } = active.meta;
   const setPoNumber = useCallback(
@@ -314,6 +315,12 @@ export function useShipment() {
         ...m,
         trade: { ...(m.trade || EMPTY_TRADE_META), [field]: value },
       })),
+    [setMeta]
+  );
+
+  /** Patch one setting of how the container is loaded. */
+  const updateLoading = useCallback(
+    (field, value) => setMeta((m) => ({ ...m, loading: { ...m.loading, [field]: value } })),
     [setMeta]
   );
 
@@ -643,6 +650,12 @@ export function useShipment() {
     setShipment((p) => p.map((i) => (i.id === id ? { ...i, [field]: value } : i)));
   }, [setShipment]);
 
+  /** How one line may be loaded: `canTilt` (on its side) or `noStack` (nothing on top). */
+  const setItemLoading = useCallback(
+    (id, field, value) => setShipment((p) => updateItem(p, id, { [field]: value })),
+    [setShipment]
+  );
+
   /* ── Edit item — load it into the form; the line itself is untouched until saved ── */
   const handleEditItem = useCallback((item) => {
     setForm({
@@ -887,6 +900,9 @@ export function useShipment() {
     handleRemove,
     handleQuantityChange,
     updateItemTradeField,
+    loading,
+    updateLoading,
+    setItemLoading,
     handleEditItem,
     handleDuplicateItem,
     clearShipment,

@@ -26,6 +26,7 @@ import {
   buildMailBody,
   buildEml,
   buildMailtoUrl,
+  buildComposeUrl,
   mailtoNote,
   emlNote,
   emlFileName,
@@ -920,17 +921,72 @@ describe('shareCapabilities', () => {
 });
 
 describe('pickDeliveryMethod', () => {
-  it('prefers the share sheet when files can go through it', () => {
-    expect(pickDeliveryMethod({ shareFiles: true })).toBe('share');
+  const pick = (opts, shareFiles = false) => pickDeliveryMethod({ shareFiles }, opts);
+
+  it('uses the share sheet on a phone, the only route there that attaches the file', () => {
+    expect(pick({ touch: true }, true)).toBe('share');
+    expect(pick({ touch: true, hasAttachments: false }, true)).toBe('mailto');
+    expect(pick({ touch: false }, true)).toBe('mailto');
   });
 
-  it('falls back to an .eml on the desktop', () => {
-    expect(pickDeliveryMethod({ shareFiles: false })).toBe('eml');
+  it('opens the service the sender’s address belongs to, never a download', () => {
+    expect(pick({ sender: 'me@gmail.com' })).toBe('gmail');
+    expect(pick({ sender: 'me@Hotmail.com' })).toBe('outlookLive');
+    expect(pick({ sender: 'sales@acme.example' })).toBe('mailto');
+    expect(pick({})).toBe('mailto');
   });
 
-  it('uses mailto when there is nothing to attach', () => {
-    // An .eml with no attachment is a download for no reason.
-    expect(pickDeliveryMethod({ shareFiles: true }, { hasAttachments: false })).toBe('mailto');
+  it('remembers what was used last, while it is still possible', () => {
+    expect(pick({ last: 'outlook', sender: 'me@gmail.com', touch: true }, true)).toBe('outlook');
+    expect(pick({ last: 'share' }, false)).toBe('mailto');
+    expect(pick({ last: 'fax' })).toBe('mailto');
+  });
+});
+
+describe('buildComposeUrl', () => {
+  const message = {
+    to: ['a@x.com', 'b@y.com'], cc: ['boss@z.com'], subject: 'PO & Müller 100%', body: 'Dear Anna,\n\nTotal = 5 + 1',
+  };
+  const read = (url) => {
+    const u = new URL(url);
+    return { at: u.origin + u.pathname, ...Object.fromEntries(u.searchParams) };
+  };
+
+  it('fills in every field for Gmail', () => {
+    expect(read(buildComposeUrl('gmail', message).url)).toEqual({
+      at: 'https://mail.google.com/mail/', view: 'cm', fs: '1',
+      to: 'a@x.com,b@y.com', cc: 'boss@z.com', su: message.subject, body: message.body,
+    });
+  });
+
+  it.each([
+    ['outlook', 'https://outlook.office.com/mail/deeplink/compose'],
+    ['outlookLive', 'https://outlook.live.com/mail/0/deeplink/compose'],
+  ])('fills in every field for %s', (service, at) => {
+    expect(read(buildComposeUrl(service, message).url)).toEqual({
+      at, to: 'a@x.com,b@y.com', cc: 'boss@z.com', subject: message.subject, body: message.body,
+    });
+  });
+
+  it('gives Gmail the longer message it can take', () => {
+    const body = 'A line of figures\n'.repeat(180);
+    expect(buildComposeUrl('gmail', { ...message, body }).truncated).toBe(false);
+    expect(buildComposeUrl('outlook', { ...message, body })).toMatchObject({ truncated: true, dropped: [] });
+    expect(buildComposeUrl('gmail', { ...message, body: body.repeat(5) }).length).toBeLessThanOrEqual(6000);
+  });
+
+  it('promises an attachment only when there is one', () => {
+    const body = 'figures\n'.repeat(500);
+    expect(buildComposeUrl('outlook', { ...message, body }).body).toContain('attached document');
+    expect(buildComposeUrl('outlook', { ...message, body, attached: false }).body).not.toContain('attach');
+    expect(mailtoNote(true, [], false)).not.toContain('attach');
+  });
+
+  it('can shorten a message full of emoji without breaking one in half', () => {
+    for (let pad = 0; pad < 4; pad++) {
+      const body = 'x'.repeat(pad) + '📦'.repeat(2000);
+      expect(() => buildComposeUrl('mailto', { to: ['a@x.com'], body })).not.toThrow();
+    }
   });
 });
 

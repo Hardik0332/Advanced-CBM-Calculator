@@ -134,6 +134,13 @@ describe('normalizeShipmentItem', () => {
   });
 });
 
+describe('loading settings', () => {
+  it('keeps the inside size of a custom container', () => {
+    const { customContainer } = normalizeMeta({ customContainer: { lengthCm: '1360', widthCm: 248, heightCm: 'x' } });
+    expect(customContainer).toMatchObject({ lengthCm: 1360, widthCm: 248, heightCm: 0 });
+  });
+});
+
 describe('normalizeMeta', () => {
   it('guarantees string types', () => {
     const m = normalizeMeta({ poNumber: 12345, containerType: '40hc', freightMode: 'air' });

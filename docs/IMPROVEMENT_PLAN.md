@@ -477,6 +477,16 @@ jsdom and `@testing-library/react`, which the Verification section schedules as 
 than smuggling two devDependencies in here. Those paths are covered as pure functions in
 `share.test.js` and end-to-end by hand.
 
+**Later change: open the message directly.** The `.eml` download was the desktop default, and for a
+company sending many documents it meant a file to download and open each time. The default is now a
+link that opens a finished message in Gmail, Outlook on the web, or the device's mail app
+(`buildComposeUrl`), with the last choice remembered; the `.eml` remains as "Draft file". Things to
+know: no link can carry an attachment, so the PDF downloads once beside it, or not at all if
+unticked. The tab is opened *before* the PDF is rendered, because only a click may open one. Gmail
+accepts about 8,000 characters, Outlook on the web is kept to 1,900, and its handling of Cc and line
+breaks is reported as unreliable, which the panel says. Sending with the PDF attached and no
+download needs the user's Google or Microsoft account connected, and is not built.
+
 ---
 
 ## Phase 5 — Saved shipments
@@ -536,6 +546,24 @@ open tabs reload for the same reason. Things learned on the way:
   never calls them. Fonts are bundled as Latin ranges only.
 - `firebase.json` no longer answers a missing `/assets/` file with `index.html`, which an open tab
   would have tried to run as JavaScript after a deploy.
+
+---
+
+## Phase 7 — 3D loading view
+
+**Implementation note.** Done. `utils/packing.js` places cartons, `utils/loadPlan.js` turns a shipment
+into a plan, `components/load/` shows it. three.js is only imported by `LoadScene.js`, which is only
+imported on demand, so it stays out of the first load.
+
+- The packer is a heuristic: it tries several strategies within a time limit and keeps the best. It can
+  miss a tighter arrangement, but never shows an impossible one. The tests check every carton for
+  overlap, support, door size and weight order on 300 random shipments.
+- **Cartons nothing may stand on** are loaded last, on top of other goods. On the floor, 40 of them
+  pushed a 52% full load into a second container.
+- **Pallet layers** try windmill patterns. Plain rows lost a carton per layer on 10 of 48 common
+  carton and pallet pairs.
+- The figure on the main screen is skipped above 150 lines, to keep typing fast.
+- Not modelled: crushing strength, carton bulge, axle loads, and strapping or airbags.
 
 ---
 

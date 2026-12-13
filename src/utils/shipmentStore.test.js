@@ -35,6 +35,31 @@ describe('createStore', () => {
   });
 });
 
+describe('loading settings', () => {
+  it('survive saving and loading, with the rules of each line', () => {
+    const meta = metaFromRaw({
+      containerType: 'custom',
+      customContainer: { lengthCm: 1360, widthCm: 248, heightCm: 270 },
+      loading: { pallet: 'euro', palletHeightCm: '160', palletMaxKg: 800, stackPallets: true },
+    });
+    const items = [
+      { id: 'x', name: 'X', quantity: 1, canTilt: true, noStack: true },
+      { id: 'y', name: 'Y', quantity: 1, canTilt: false },
+    ];
+    const saved = JSON.parse(JSON.stringify(serializeList([rec('a', { items, meta: metaToRaw(meta) })])));
+    const [back] = migrateShipments(saved).items;
+    expect(back.items[0]).toMatchObject({ canTilt: true, noStack: true });
+    expect(back.items[1].canTilt).not.toBe(true);
+    const again = metaFromRaw(back.meta);
+    expect(again.loading).toEqual({ pallet: 'euro', palletHeightCm: 160, palletMaxKg: 800, stackPallets: true });
+    expect(again.customContainer).toMatchObject({ lengthCm: 1360, widthCm: 248, heightCm: 270 });
+  });
+
+  it('default to loose cartons for shipments saved before they existed', () => {
+    expect(metaFromRaw(null).loading.pallet).toBe('');
+  });
+});
+
 describe('names', () => {
   it('picks a free number', () => {
     expect(nextName([rec('a', { name: 'Shipment 1' })])).toBe('Shipment 2');

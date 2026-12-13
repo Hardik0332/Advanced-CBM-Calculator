@@ -9,6 +9,7 @@
 import { isValidContainerType, normalizeFreightMode } from './calculations';
 import { DEFAULT_COUNTRY, isValidCountry } from './countryProfiles';
 import { DEFAULT_CARRIER, isValidCarrier } from './carrierProfiles';
+import { normalizeLoading } from './loadPlan';
 import { safeNonNegative } from './numbers';
 import { normalizeMeta, wrap } from './schema';
 
@@ -74,6 +75,9 @@ export const metaFromRaw = (raw) => {
       label: typeof custom?.label === 'string' ? custom.label : '',
       cbm: safeNonNegative(custom?.cbm),
       maxPayloadKg: safeNonNegative(custom?.maxPayloadKg),
+      lengthCm: safeNonNegative(custom?.lengthCm),
+      widthCm: safeNonNegative(custom?.widthCm),
+      heightCm: safeNonNegative(custom?.heightCm),
     },
     /* Rule selections default to the profiles that reproduce pre-Phase-2b
        behaviour, so an existing shipment reloads with identical numbers. */
@@ -82,6 +86,7 @@ export const metaFromRaw = (raw) => {
       : DEFAULT_COUNTRY,
     carrierProfile: isValidCarrier(m.carrierProfile) ? m.carrierProfile : DEFAULT_CARRIER,
     ruleOverrides: m.ruleOverrides || {},
+    loading: normalizeLoading(m.loading),
     trade,
   };
 };

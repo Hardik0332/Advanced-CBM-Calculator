@@ -6,16 +6,17 @@
  * message construction; this component owns the form, the attachment preparation
  * and the honest reporting of what actually happened.
  *
- * Two details drive the whole layout:
+ * Three details drive the whole layout:
  *
+ *  - **The message opens where the user already writes mail.** Gmail, Outlook or the
+ *    device's mail app opens with everything filled in, ready to send. No link can carry
+ *    a file, so the PDF downloads beside it — once, and only if wanted.
  *  - **The attachment is prepared on its own click.** Generating a PDF means loading
  *    jsPDF and rendering, and `navigator.share()` must be reached from a live user
  *    gesture — an `await` in between can spend it and earn a `NotAllowedError`. So
  *    the share tier prepares first and shares on the next tap, which is also the
  *    only way to show the file name and size before anything leaves the browser.
- *  - **Copy summary is always available.** Neither the share sheet nor an `.eml`
- *    can reach Gmail web or Outlook Web, and that is where a large share of users
- *    read their mail. Plain text on the clipboard reaches all of them.
+ *  - **Copy message is always available**, for any mail service without a button here.
  *
  * The form is a separate component mounted only while the panel is open, and it holds
  * no synchronising effects. Both facts are deliberate: unmounting *is* the reset, so
@@ -48,7 +49,8 @@ import {
   buildSubject,
   buildMailBody,
   buildEml,
-  buildMailtoUrl,
+  buildComposeUrl,
+  isDirect,
   mailtoNote,
   emlNote,
   emlFileName,
@@ -67,6 +69,26 @@ const fieldClass = `w-full bg-white dark:bg-surface-800 border border-surface-20
 
 const labelClass =
   'block text-[9px] uppercase tracking-wider font-bold text-surface-500 dark:text-surface-300 mb-1';
+
+/** The way this browser last sent, so a second email takes one click. */
+const CHOICE_KEY = 'cbm-mail-choice';
+const readChoice = () => {
+  try {
+    return JSON.parse(localStorage.getItem(CHOICE_KEY)) || {};
+  } catch {
+    return {};
+  }
+};
+const saveChoice = (choice) => {
+  try {
+    localStorage.setItem(CHOICE_KEY, JSON.stringify(choice));
+  } catch {
+    /* only a convenience */
+  }
+};
+
+const isTouch = () =>
+  typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
 
 /** First address inside a free-text contact field, which often holds a phone too. */
 const emailIn = (text) =>
@@ -115,6 +137,12 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
   const [subjectEdit, setSubjectEdit] = useState(null);
   const [bodyEdit, setBodyEdit] = useState(null);
   const [methodChoice, setMethodChoice] = useState(null);
+  const [lastChoice] = useState(readChoice);
+  /* Whether a direct message is accompanied by the PDF. Off means a plain message and no
+     download at all. */
+  const [withPdf, setWithPdf] = useState(lastChoice.withPdf !== false);
+  /* The selection already downloaded, so opening the message again does not save it twice. */
+  const [downloaded, setDownloaded] = useState('');
   const [bundle, setBundle] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -132,14 +160,6 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
     () => buildSubject({ docLabel, reference: ctx?.meta?.poNumber, date: localDateStamp() }),
     [docLabel, ctx]
   );
-
-  const autoBody = useMemo(
-    () => buildMailBody(ctx, { documentLabels: selected.map((d) => d.label) }),
-    [ctx, selected]
-  );
-
-  const subject = subjectEdit ?? autoSubject;
-  const body = bodyEdit ?? autoBody;
 
   /* What a prepared bundle was built from. Changing the selection after a Prepare
      must not mail the previous set of documents, and comparing signatures says so
@@ -167,10 +187,12 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
     }
   }, []);
 
-  const autoMethod = useMemo(
-    () => pickDeliveryMethod(prepared ? caps : probeCaps, { hasAttachments: selected.length > 0 }),
-    [caps, probeCaps, prepared, selected.length]
-  );
+  const autoMethod = pickDeliveryMethod(prepared ? caps : probeCaps, {
+    hasAttachments: selected.length > 0,
+    last: lastChoice.method,
+    touch: isTouch(),
+    sender: emailIn(ctx?.company?.email),
+  });
 
   const availableMethods = useMemo(
     () => DELIVERY_METHODS.filter((m) => m.key !== 'share' || probeCaps.shareFiles),
@@ -182,6 +204,17 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
      longer rendered would leave the primary action doing something invisible. */
   const method =
     methodChoice && availableMethods.some((m) => m.key === methodChoice) ? methodChoice : autoMethod;
+  const direct = isDirect(method);
+  const attaching = selected.length > 0 && (!direct || withPdf);
+
+  /* Says "please find attached" only when something will be. */
+  const autoBody = useMemo(
+    () => buildMailBody(ctx, { documentLabels: attaching ? selected.map((d) => d.label) : [] }),
+    [ctx, selected, attaching]
+  );
+
+  const subject = subjectEdit ?? autoSubject;
+  const body = bodyEdit ?? autoBody;
 
   const recipients = useMemo(() => parseRecipients(to), [to]);
   const ccList = useMemo(() => parseRecipients(cc), [cc]);
@@ -228,25 +261,77 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
     });
   };
 
-  /** Open a draft in the default client and download the files to attach by hand. */
-  const deliverMailto = (ready) => {
-    const { url, truncated, dropped } = buildMailtoUrl({
+  /**
+   * Open the written message in Gmail, Outlook or the device's mail app, then download the
+   * PDF to go with it.
+   *
+   * In that order, because only a click may open a tab, and rendering a PDF takes long
+   * enough for the browser to forget there was one.
+   */
+  const deliverDirect = async () => {
+    const { url, truncated, dropped } = buildComposeUrl(method, {
       to: recipients.valid,
       cc: ccList.valid,
       subject,
       body,
+      attached: attaching,
     });
-    for (const artifact of ready?.artifacts || []) downloadBlob(artifact.blob, artifact.filename);
-    window.location.href = url;
-    setStatus({
-      /* A dropped field needs the same attention as an unattached file: something the
-         user asked for is not in the draft they are about to send. */
-      tone: ready?.artifacts?.length || dropped?.length ? 'warn' : 'ok',
-      text: ready?.artifacts?.length
-        ? 'Draft opened and the document downloaded — attach it to the draft before sending.'
-        : 'Draft opened in your mail app.',
-      note: mailtoNote(truncated, dropped),
-    });
+    const { label } = DELIVERY_METHODS.find((m) => m.key === method);
+    let blocked = false;
+    if (method === 'mailto') {
+      window.location.href = url;
+    } else {
+      const tab = window.open(url, '_blank');
+      blocked = !tab;
+      if (tab) tab.opener = null; // the mail page has no business reaching back into this one
+    }
+    saveChoice({ method, withPdf });
+
+    const notes = [mailtoNote(truncated, dropped, attaching)];
+    if (method === 'mailto') {
+      notes.push('Nothing opened? This device has no mail app set up. Choose Gmail or Outlook instead.');
+    } else if (method !== 'gmail') {
+      notes.push(
+        `${ccList.valid.length ? 'Check the Cc line: Outlook in the browser may leave it empty. ' : ''}` +
+          'If the message arrives as one long paragraph, use Copy message here and paste it in.'
+      );
+    }
+    const report = (pdf = '', files = []) =>
+      setStatus({
+        tone: blocked || dropped.length ? 'warn' : pdf ? 'info' : 'ok',
+        text:
+          (blocked
+            ? 'Your browser blocked the new tab. Use the link below. '
+            : `Your message is open in ${label === 'Mail app' ? 'your mail app' : label}. `) +
+          (pdf || (attaching ? '' : 'Check it and press Send.')),
+        note: notes.filter(Boolean).join(' '),
+        link: blocked ? { url, label: `Open ${label}` } : null,
+        recover: files,
+      });
+
+    report();
+    if (!attaching) return;
+
+    setBusy(true);
+    try {
+      const ready = prepared || (await prepareAttachments());
+      setBundle(ready);
+      const again = downloaded === signature;
+      if (!again) {
+        for (const artifact of ready.artifacts) downloadBlob(artifact.blob, artifact.filename);
+        setDownloaded(signature);
+      }
+      const many = ready.artifacts.length > 1;
+      report(
+        `${again ? `The ${many ? 'PDFs were' : 'PDF was'} already downloaded` : `The ${many ? 'PDFs are' : 'PDF is'} in your Downloads`}: ` +
+          `drag ${many ? 'them' : 'it'} into the message, then press Send.`,
+        ready.artifacts
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The document could not be generated.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleSend = async () => {
@@ -267,6 +352,11 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
     }
     if (ccList.invalid.length) {
       setError(`Not a valid Cc address: ${ccList.invalid.join(', ')}`);
+      return;
+    }
+
+    if (direct) {
+      await deliverDirect();
       return;
     }
 
@@ -303,6 +393,7 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
         const result = await shareFiles({ files, title: subject, text: body });
         if (result.ok) {
           setStatus({ tone: 'ok', text: 'Handed to your share sheet.' });
+          saveChoice({ method, withPdf });
           return;
         }
         // The user closed the sheet. A completed interaction, not a failure.
@@ -312,12 +403,8 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
         return;
       }
 
-      if (method === 'eml') {
-        await deliverEml(ready);
-        return;
-      }
-
-      deliverMailto(ready);
+      await deliverEml(ready);
+      saveChoice({ method, withPdf });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The message could not be prepared.');
     } finally {
@@ -337,8 +424,7 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
   const primaryLabel = () => {
     if (busy) return 'Working…';
     if (method === 'share') return prepared ? 'Share' : 'Prepare attachment';
-    if (method === 'eml') return 'Download mail draft';
-    return 'Open draft in mail app';
+    return DELIVERY_METHODS.find((m) => m.key === method).action;
   };
 
   return (
@@ -350,8 +436,116 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
       icon={<MailIcon />}
       size="xl"
       sheetOnMobile
+      footer={
+        <div className="space-y-2.5">
+        {/* What happened goes beside the button that caused it. At the end of the form it
+            was scrolled out of sight, instructions and all. */}
+        {error && (
+          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
+            <span className="text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5">
+              <WarningIcon />
+            </span>
+            <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">{error}</p>
+          </div>
+        )}
+
+        {status && (
+          <div className={`flex items-start gap-2 p-2.5 rounded-lg border ${TONES[status.tone]}`}>
+            <span className="flex-shrink-0 mt-0.5">
+              {status.tone === 'ok' ? <CheckCircleIcon /> : status.tone === 'info' ? <PaperclipIcon /> : <WarningIcon />}
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold">{status.text}</p>
+              {status.link && (
+                <a
+                  href={status.link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block mt-1 text-xs font-bold underline"
+                >
+                  {status.link.label}
+                </a>
+              )}
+              {status.note && <p className="text-[10px] leading-snug mt-0.5 opacity-90">{status.note}</p>}
+              {status.recover?.length > 0 && (
+                /* The escape hatch for a client that took the message and refused the
+                   file. The blobs are already in memory, so this costs nothing until
+                   it is needed — which is why it is a button here rather than a second
+                   download fired alongside the .eml for everyone. */
+                <button
+                  type="button"
+                  onClick={() => {
+                    for (const artifact of status.recover) {
+                      downloadBlob(artifact.blob, artifact.filename);
+                    }
+                  }}
+                  className="mt-1.5 flex items-center gap-1 px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wide bg-white/70 dark:bg-black/25 border border-current hover:bg-white dark:hover:bg-black/40"
+                >
+                  <PaperclipIcon />
+                  {status.tone === 'info'
+                    ? 'Download again'
+                    : status.recover.length === 1
+                    ? 'Download the document'
+                    : `Download the ${status.recover.length} documents`}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg text-xs font-bold text-surface-600 dark:text-surface-300 bg-surface-100 dark:bg-surface-700/60 border border-surface-200 dark:border-surface-700 hover:bg-surface-200 dark:hover:bg-surface-700"
+          >
+            {status && status.tone !== 'warn' ? 'Done' : 'Cancel'}
+          </button>
+          <button
+            type="button"
+            onClick={handleSend}
+            disabled={busy}
+            className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white bg-accent-600 hover:bg-accent-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-panel"
+          >
+            {method === 'share' && prepared ? <ShareIcon /> : <MailIcon />}
+            {primaryLabel()}
+          </button>
+        </div>
+        </div>
+      }
     >
       <div className="pt-4 space-y-4">
+        {/* ── Where to send from ── */}
+        <div className="space-y-1.5">
+          <p className={labelClass}>Send with</p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5" role="radiogroup" aria-label="Send with">
+            {availableMethods.map((m) => (
+              <button
+                key={m.key}
+                id={`mail-method-${m.key}`}
+                type="button"
+                role="radio"
+                aria-checked={method === m.key}
+                onClick={() => {
+                  setMethodChoice(m.key);
+                  setStatus(null);
+                }}
+                className={`flex flex-col p-2 rounded-lg border text-left transition-colors ${
+                  method === m.key
+                    ? 'bg-accent-50 dark:bg-accent-900/25 border-accent-400 dark:border-accent-600'
+                    : 'border-surface-200 dark:border-surface-700 hover:bg-surface-50 dark:hover:bg-surface-700/40'
+                }`}
+              >
+                <span className="block text-xs font-bold text-surface-800 dark:text-surface-100">
+                  {m.label}
+                </span>
+                <span className="block text-[10px] text-surface-500 dark:text-surface-300 leading-snug mt-0.5">
+                  {m.hint}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* ── Recipients ── */}
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
@@ -482,6 +676,32 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
             </div>
           )}
 
+          {direct && selected.length > 0 && (
+            <label
+              htmlFor="mail-with-pdf"
+              className="flex items-start gap-2 text-[11px] text-surface-600 dark:text-surface-300 cursor-pointer"
+            >
+              <input
+                id="mail-with-pdf"
+                type="checkbox"
+                checked={withPdf}
+                onChange={(e) => {
+                  setWithPdf(e.target.checked);
+                  setStatus(null);
+                }}
+                className="mt-0.5 w-3.5 h-3.5 accent-accent-600"
+              />
+              <span>
+                <span className="font-bold">Download the PDF to attach</span>
+                <span className="block">
+                  {withPdf
+                    ? 'A link can’t carry a file, so you drag the PDF into the message before sending.'
+                    : 'Nothing will be downloaded. The message goes without a PDF.'}
+                </span>
+              </span>
+            </label>
+          )}
+
           {selected.length === 0 && (
             <p className="text-[10px] text-surface-500 dark:text-surface-400 leading-snug">
               Nothing selected — the message will be sent as text only.
@@ -501,7 +721,7 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
               className="flex items-center gap-1 px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wide text-surface-600 dark:text-surface-300 bg-surface-100 dark:bg-surface-700/60 border border-surface-200 dark:border-surface-700 hover:bg-surface-200 dark:hover:bg-surface-700"
             >
               <ClipboardIcon />
-              {copied === 'all' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy summary'}
+              {copied === 'all' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy message'}
             </button>
           </div>
           <textarea
@@ -512,89 +732,9 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
             className={`${fieldClass} resize-y custom-scrollbar font-mono text-[10px] leading-relaxed`}
           />
           <p className="text-[9px] text-surface-400 dark:text-surface-500 mt-0.5 leading-snug">
-            Copy summary puts this on the clipboard — the only route that works in Gmail web and
-            Outlook Web.
+            Using another mail service? Copy message puts this on the clipboard.
           </p>
         </div>
-
-        {/* ── Delivery method ── */}
-        <div className="space-y-1.5">
-          <p className={labelClass}>How to send</p>
-          <div className="grid gap-1.5 sm:grid-cols-3" role="radiogroup" aria-label="Delivery method">
-            {availableMethods.map((m) => (
-              <button
-                key={m.key}
-                type="button"
-                role="radio"
-                aria-checked={method === m.key}
-                onClick={() => {
-                  setMethodChoice(m.key);
-                  setStatus(null);
-                }}
-                className={`p-2 rounded-lg border text-left transition-colors ${
-                  method === m.key
-                    ? 'bg-accent-50 dark:bg-accent-900/25 border-accent-200 dark:border-accent-700'
-                    : 'border-surface-200 dark:border-surface-700 hover:bg-surface-50 dark:hover:bg-surface-700/40'
-                }`}
-              >
-                <span className="flex items-center gap-1 text-[11px] font-bold text-surface-800 dark:text-surface-100">
-                  {m.key === 'share' ? <ShareIcon /> : <MailIcon />}
-                  {m.label}
-                  {m.key === autoMethod && (
-                    <span className="ml-auto text-[8px] uppercase tracking-wide font-bold text-accent-600 dark:text-accent-300">
-                      Best here
-                    </span>
-                  )}
-                </span>
-                <span className="block text-[9px] text-surface-500 dark:text-surface-400 leading-snug mt-0.5">
-                  {m.hint}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* ── Feedback ── */}
-        {error && (
-          <div className="flex items-start gap-2 p-2.5 rounded-lg bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800">
-            <span className="text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5">
-              <WarningIcon />
-            </span>
-            <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-300">{error}</p>
-          </div>
-        )}
-
-        {status && (
-          <div className={`flex items-start gap-2 p-2.5 rounded-lg border ${TONES[status.tone]}`}>
-            <span className="flex-shrink-0 mt-0.5">
-              {status.tone === 'ok' ? <CheckCircleIcon /> : <WarningIcon />}
-            </span>
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold">{status.text}</p>
-              {status.note && <p className="text-[9px] leading-snug mt-0.5 opacity-90">{status.note}</p>}
-              {status.recover?.length > 0 && (
-                /* The escape hatch for a client that took the message and refused the
-                   file. The blobs are already in memory, so this costs nothing until
-                   it is needed — which is why it is a button here rather than a second
-                   download fired alongside the .eml for everyone. */
-                <button
-                  type="button"
-                  onClick={() => {
-                    for (const artifact of status.recover) {
-                      downloadBlob(artifact.blob, artifact.filename);
-                    }
-                  }}
-                  className="mt-1.5 flex items-center gap-1 px-2 py-1 rounded-md text-[9px] font-bold uppercase tracking-wide bg-white/70 dark:bg-black/25 border border-current hover:bg-white dark:hover:bg-black/40"
-                >
-                  <PaperclipIcon />
-                  {status.recover.length === 1
-                    ? 'Download the document'
-                    : `Download the ${status.recover.length} documents`}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
 
         {/* Warnings the renderer raised — a font that cannot draw a script, an
             invoice with nothing priced. The document is still usable, so these are
@@ -610,26 +750,6 @@ const EmailShareForm = ({ exportArgs, hasPrices, initialDocuments, initialCombin
             <p className="text-[10px] leading-snug text-amber-800 dark:text-amber-300">{w}</p>
           </div>
         ))}
-
-        {/* ── Actions ── */}
-        <div className="flex gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg text-xs font-bold text-surface-600 dark:text-surface-300 bg-surface-100 dark:bg-surface-700/60 border border-surface-200 dark:border-surface-700 hover:bg-surface-200 dark:hover:bg-surface-700"
-          >
-            {status?.tone === 'ok' ? 'Done' : 'Cancel'}
-          </button>
-          <button
-            type="button"
-            onClick={handleSend}
-            disabled={busy}
-            className="flex-1 flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-white bg-accent-600 hover:bg-accent-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-panel"
-          >
-            {method === 'share' && prepared ? <ShareIcon /> : <MailIcon />}
-            {primaryLabel()}
-          </button>
-        </div>
 
         <p className="text-[9px] text-surface-400 dark:text-surface-500 leading-snug">
           Nothing leaves this browser on its own. The documents are built here and handed to your

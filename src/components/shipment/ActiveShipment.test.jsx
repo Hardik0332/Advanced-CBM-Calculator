@@ -105,6 +105,18 @@ describe('ActiveShipment renders the shipment panel', () => {
     expect(html).toContain('26,500 kg');
   });
 
+  it('offers the 3D loading view, with the carton by carton answer', () => {
+    const html = render();
+    expect(html).toContain('3D loading view');
+    expect(html).toContain('Carton by carton: fits in 1 × 40&#x27;HC');
+    // Opened on demand only.
+    expect(html).not.toContain('Load as');
+  });
+
+  it('still renders with no container to load', () => {
+    expect(render({ container: 'none', mode: 'ocean_lcl' })).toContain('See how it fits');
+  });
+
   it('offers the custom and no-container selections', () => {
     const html = render();
     expect(html).toContain('Custom container');

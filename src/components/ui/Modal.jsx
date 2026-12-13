@@ -78,6 +78,7 @@ const SIZES = {
  * @param {React.ReactNode} [props.headerActions] - Rendered left of the close button.
  * @param {React.ReactNode} [props.stickyTop] - Non-scrolling area under the header.
  * @param {string} [props.bodyClassName]
+ * @param {React.ReactNode} [props.footer] - Stays in view below the scrolling body.
  */
 const Modal = ({
   isOpen,
@@ -91,6 +92,7 @@ const Modal = ({
   headerActions,
   stickyTop,
   bodyClassName = 'px-5 sm:px-6 pb-6',
+  footer,
   children,
 }) => {
   const panelRef = useRef(null);
@@ -229,6 +231,12 @@ const Modal = ({
         <div className={`overflow-y-auto flex-1 custom-scrollbar ${bodyClassName}`}>
           {children}
         </div>
+
+        {footer && (
+          <div className="flex-shrink-0 px-5 sm:px-6 py-3 border-t border-surface-200 dark:border-surface-700">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );
