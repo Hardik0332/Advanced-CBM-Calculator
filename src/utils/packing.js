@@ -120,17 +120,94 @@ const windmillLayer = (L, W, { l, w, h }) => {
   return best.count > 0 ? best : null;
 };
 
+/* Large cartons and pallets only: with more than this on a floor, rows are already within
+   a carton or two of the best, and the search is slow. */
+const FLOOR_MAX = 70;
+/** The longest piece worth searching, in carton lengths. Longer patterns repeat shorter ones. */
+const PIECE = 4.2;
+/** Past this many products the time is better spent trying other strategies. */
+const FLOOR_TYPES = 12;
+
+/**
+ * The same for the floor of a container: cut its length into pieces, each a windmill or plain
+ * rows. Ten 120 × 100 pallets go in a 20 ft container this way, turned to interlock; rows
+ * hold nine, and the tenth would have meant a second container.
+ *
+ * @returns {{count: number, parts: object[]}|null}
+ */
+const floorLayer = (L, W, o) => {
+  const { l, w, h } = o;
+  const limit = Math.floor((L * W + EPS) / (l * w));
+  if (limit < 2 || limit > FLOOR_MAX) return null;
+
+  const lengths = new Set();
+  for (let a = 0; a <= L + EPS; a += l) for (let b = a; b <= L + EPS; b += w) lengths.add(b);
+  const xs = [...lengths].sort((a, b) => a - b);
+
+  /* Rows along the length, some lengthways and some sideways, side by side. */
+  const rows = (x) => {
+    let most = { count: 0, parts: [] };
+    for (let i = 0; i * l <= W + EPS; i++) {
+      const j = Math.floor((W - i * l + EPS) / w);
+      const parts = [
+        { x: 0, y: 0, nx: Math.floor((x + EPS) / w), ny: i, o: { l: w, w: l, h } },
+        { x: 0, y: i * l, nx: Math.floor((x + EPS) / l), ny: j, o: { l, w, h } },
+      ];
+      const count = parts.reduce((n, p) => n + p.nx * p.ny, 0);
+      if (count > most.count) most = { count, parts };
+    }
+    return most;
+  };
+
+  const best = xs.map((x) => {
+    const plain = rows(x);
+    const turned = x <= PIECE * Math.max(l, w) + EPS ? windmillLayer(x, W, o) : null;
+    return turned && turned.count > plain.count ? turned : plain;
+  });
+  for (let i = 1; i < xs.length; i++) {
+    for (let j = 1; j < i; j++) {
+      const rest = xs[i] - xs[j];
+      const k = xs.findLastIndex((x) => x <= rest + EPS);
+      if (best[j].count + best[k].count <= best[i].count) continue;
+      best[i] = {
+        count: best[j].count + best[k].count,
+        parts: [...best[j].parts, ...best[k].parts.map((p) => ({ ...p, x: p.x + xs[j] }))],
+      };
+    }
+  }
+  // Of equals, the shortest: it leaves the most clear floor at the doors.
+  const most = Math.max(...best.map((b) => b.count));
+  const { count, parts } = best.find((b) => b.count === most);
+  return count > 0 ? { count, parts: parts.filter((p) => p.nx * p.ny > 0) } : null;
+};
+
+/** How many of one size stand on the floor, one layer, when they may be turned to interlock. */
+export const floorCount = (bin, type) => floorLayer(bin.l, bin.w, type)?.count ?? 0;
+
+/** Every place in a pattern, from the closed end to the doors. */
+const cellsOf = ({ parts }) =>
+  parts
+    .flatMap(({ x, y, nx, ny, o }) =>
+      Array.from({ length: nx * ny }, (_, i) => ({
+        x: x + Math.floor(i / ny) * o.l, y: y + (i % ny) * o.w, l: o.l, w: o.w,
+      }))
+    )
+    .sort((a, b) => a.x - b.x || a.y - b.y);
+
 /** Windmill layers for each type on this floor, or null where none apply. */
 const windmillsFor = (bin, types) => {
-  if (!isPallet(bin)) return null;
+  const pallet = isPallet(bin);
+  if (!pallet && types.length > FLOOR_TYPES) return null;
   const found = new Map();
   for (const type of types) {
+    // A pattern is laid whole or not at all, so a few cartons cannot use one.
+    if (!pallet && type.qty * type.l * type.w < bin.l * bin.w * 0.6) continue;
     const layers = [];
     const seen = new Set();
     for (const o of orientationsOf(type)) {
-      if (seen.has(o.h) || o.h > bin.h + EPS) continue;
+      if (seen.has(o.h) || o.h > bin.h + EPS || !admits(bin, o)) continue;
       seen.add(o.h);
-      const layer = windmillLayer(bin.l, bin.w, o);
+      const layer = (pallet ? windmillLayer : floorLayer)(bin.l, bin.w, o);
       if (layer) layers.push({ ...layer, h: o.h });
     }
     if (layers.length > 0) found.set(type.key, layers);
@@ -214,6 +291,8 @@ const nextSpace = (spaces) => {
  * @param {{spaces: object[], weight: number}|null} [start] - Carry on from an earlier result.
  */
 const fillOne = (bin, types, remaining, strategy, start = null) => {
+  if (strategy.cells) return fillCells(bin, types, remaining, strategy.cells);
+
   const spaces = start
     ? start.spaces.map((s) => ({ ...s }))
     : [{ x: 0, y: 0, z: 0, l: bin.l, w: bin.w, h: bin.h, under: Infinity }];
@@ -236,8 +315,8 @@ const fillOne = (bin, types, remaining, strategy, start = null) => {
     widths.reduce((most, w) => Math.max(most, Math.floor((gap + EPS) / w) * w), 0);
   const narrower = strategy.covers ? 3 : 0;
 
-  /* A pallet starts with whole windmill layers of its heaviest product, if it has enough
-     for one; whatever is left goes on top in the ordinary way. */
+  /* A pallet or container starts with whole windmill layers of its heaviest product, if it has
+     enough for one; whatever is left goes on top, or by the doors, in the ordinary way. */
   if (strategy.windmills && !start) {
     let best = null;
     for (const { type } of options) {
@@ -269,6 +348,10 @@ const fillOne = (bin, types, remaining, strategy, start = null) => {
             under: type.weight > 0 ? type.weight : Infinity,
           });
         }
+      }
+      const end = blocks.reduce((m, b) => Math.max(m, b.x + b.l), 0);
+      if (bin.l - end > EPS) {
+        spaces.push({ x: end, y: 0, z: 0, l: bin.l - end, w: bin.w, h: bin.h, under: Infinity });
       }
       remaining.set(type.key, remaining.get(type.key) - best.count);
       weight += best.count * type.weight;
@@ -375,6 +458,67 @@ const fillOne = (bin, types, remaining, strategy, start = null) => {
   };
 };
 
+/**
+ * Fill one container with things that all stand on the same footprint, which is what loaded
+ * pallets are: the pattern says where they stand, whatever is on each. Heaviest first, from
+ * the closed end.
+ */
+const fillCells = (bin, types, remaining, cells) => {
+  const payload = bin.payload > 0 ? bin.payload : Infinity;
+  const order = [...types].sort((a, b) => b.weight - a.weight);
+  const blocks = [];
+  const spaces = [];
+  let weight = 0;
+  for (const c of cells) {
+    let z = 0;
+    let under = Infinity;
+    let open = true;
+    while (open) {
+      const [top, base] = [z, under];
+      const type = order.find(
+        (t) =>
+          remaining.get(t.key) > 0 &&
+          top + t.h <= bin.h + EPS &&
+          !(t.weight > 0 && t.weight > base + EPS) &&
+          weight + t.weight <= payload + EPS
+      );
+      if (!type) break;
+      const o = { l: c.l, w: c.w, h: type.h };
+      blocks.push({ key: type.key, x: c.x, y: c.y, z, o, nx: 1, ny: 1, nz: 1, count: 1, ...o });
+      remaining.set(type.key, remaining.get(type.key) - 1);
+      weight += type.weight;
+      z += type.h;
+      if (type.weight > 0) under = type.weight;
+      open = type.stackable !== false;
+    }
+    if (open && bin.h - z > EPS) spaces.push({ ...c, z, h: bin.h - z, under });
+  }
+  const end = cells.reduce((m, c) => Math.max(m, c.x + c.l), 0);
+  if (bin.l - end > EPS) spaces.push({ x: end, y: 0, z: 0, l: bin.l - end, w: bin.w, h: bin.h, under: Infinity });
+  return {
+    blocks,
+    weight,
+    volume: blocks.reduce((v, b) => v + b.l * b.w * b.h, 0),
+    count: blocks.length,
+    usedLength: blocks.reduce((m, b) => Math.max(m, b.x + b.l), 0),
+    spaces,
+  };
+};
+
+/** The pattern for several types on one footprint, or null when they differ or may be tipped. */
+const sharedCells = (bin, types) => {
+  if (isPallet(bin) || types.length < 2) return null;
+  const [first] = types;
+  const same = types.every(
+    (t) =>
+      t.upright !== false &&
+      Math.abs(Math.max(t.l, t.w) - Math.max(first.l, first.w)) < EPS &&
+      Math.abs(Math.min(t.l, t.w) - Math.min(first.l, first.w)) < EPS
+  );
+  const layer = same ? floorLayer(bin.l, bin.w, first) : null;
+  return layer && cellsOf(layer);
+};
+
 /* ══════════════════════════════════════════════════════════
    A whole shipment
    ══════════════════════════════════════════════════════════ */
@@ -469,6 +613,8 @@ export const pack = (bin, types, { budgetMs = 400, maxBins = MAX_CONTAINERS } = 
       ]
     : [...STRATEGIES];
   if (windmills) strategies.splice(1, 0, { ...STRATEGIES[0], windmills });
+  const cells = sharedCells(bin, usable);
+  if (cells) strategies.splice(1, 0, { cells });
   const started = Date.now();
   const inTime = () => Date.now() - started < budgetMs;
   let best = null;

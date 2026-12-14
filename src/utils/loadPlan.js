@@ -7,7 +7,7 @@
  */
 import { toCm } from './calculations';
 import { clampInt, safeNonNegative } from './numbers';
-import { cartonsOf, pack, roomFor } from './packing';
+import { cartonsOf, floorCount, pack, roomFor } from './packing';
 
 /** Pallets on offer, with typical empty weights. Sizes in cm. */
 export const PALLETS = {
@@ -227,6 +227,12 @@ export const buildLoadPlan = ({ items, container, payloadKg = 0, loading = DEFAU
   if (last && palletised) {
     const typical = [...palletised.pallets].sort((a, b) => b.qty - a.qty)[0];
     palletRoom = roomFor(bin, last, typical);
+    /* One more may fit once the others are turned to interlock, which is what adding it to
+       the shipment would do. */
+    if (!typical.stackable) {
+      const byWeight = payloadKg > 0 && typical.weight > 0 ? Math.floor((payloadKg - last.weight) / typical.weight) : Infinity;
+      palletRoom = Math.max(palletRoom, Math.min(floorCount(bin, typical) - last.count, byWeight));
+    }
   } else if (last) {
     for (const t of types.slice(0, ROOM_ITEMS)) room.set(t.key, roomFor(bin, last, t));
   }

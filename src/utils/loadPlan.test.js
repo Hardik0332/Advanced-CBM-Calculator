@@ -72,6 +72,14 @@ describe('on pallets', () => {
     expect(p.cartons).toBe(60);
   });
 
+  it('gets ten standard pallets into a 20 ft, and says when there is room for the tenth', () => {
+    const loading = { pallet: 'standard', palletHeightCm: 180, palletMaxKg: 1000 };
+    // 25 of these fill one pallet: five to a layer, five layers.
+    expect(plan([line('a', 60, 40, 30, 250)], { loading })).toMatchObject({ palletCount: 10, containers: [{ pallets: 10 }] });
+    expect(plan([line('a', 60, 40, 30, 225)], { loading }).palletRoom).toBe(1);
+    expect(plan([line('a', 60, 40, 30, 250)], { loading }).palletRoom).toBe(0);
+  });
+
   it('keeps every carton on its pallet, clear of the others, turned or not', () => {
     const p = plan([line('a', 40, 40, 30, 330), line('b', 55, 35, 25, 60)], { loading: euro });
     p.containers.forEach((_, i) => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cartonsOf, orientationsOf, pack, roomFor } from './packing';
+import { cartonsOf, floorCount, orientationsOf, pack, roomFor } from './packing';
 import { CONTAINERS } from './calculations';
 
 const binOf = (key, over = {}) => {
@@ -145,6 +145,52 @@ describe('windmill layers on a pallet', () => {
       type('c', 65, 45, 20, 9, { weight: 14, stackable: false }),
     ];
     verify(bin, types, pack(bin, types, { budgetMs: 1e9 }));
+  });
+});
+
+describe('pallets turned to interlock in a container', () => {
+  it.each([
+    ['20ft', 120, 80, 11], ['20ft', 120, 100, 10], ['20ft', 110, 110, 10], ['20ft', 121.9, 101.6, 10],
+    ['40ft', 120, 80, 25], ['40ft', 120, 100, 22], ['40ft', 110, 110, 20], ['40ft', 121.9, 101.6, 21],
+  ])('%s takes %d x %d: %d', (key, l, w, count) => {
+    const bin = binOf(key);
+    const types = [type('p', l, w, 150, count + 1, { weight: 300, stackable: false })];
+    const plan = pack(bin, types, { budgetMs: 1e9 });
+    verify(bin, types, plan);
+    expect(plan.bins.map((b) => b.count)).toEqual([count, 1]);
+    expect(floorCount(bin, types[0])).toBe(count);
+  });
+
+  it('works whatever is on each pallet', () => {
+    const bin = binOf('20ft');
+    const types = [
+      type('a', 120, 100, 150, 4, { weight: 600, stackable: false }),
+      type('b', 120, 100, 120, 3, { weight: 900, stackable: false }),
+      type('c', 120, 100, 90, 3, { weight: 200, stackable: false }),
+    ];
+    const plan = pack(bin, types, { budgetMs: 1e9 });
+    verify(bin, types, plan);
+    expect(plan.bins).toHaveLength(1);
+  });
+
+  it('stays sound for 200 random mixes on one footprint, stacked or not', () => {
+    for (let seed = 1; seed <= 200; seed++) {
+      const r = random(seed);
+      const between = (a, b) => a + Math.floor(r() * (b - a + 1));
+      const [l, w] = [[120, 80], [120, 100], [110, 110], [60, 50]][between(0, 3)];
+      const bin = binOf(['20ft', '40hc'][between(0, 1)], { payload: between(2000, 26000) });
+      const types = Array.from({ length: between(2, 5) }, (_, i) =>
+        type(`t${i}`, l, w, between(60, 200), between(1, 14), { weight: between(0, 900), stackable: r() < 0.5 }));
+      verify(bin, types, pack(bin, types, { budgetMs: 1e9 }));
+    }
+  });
+
+  it('fits more large cartons in a 20 ft, and mixes them with others', () => {
+    const bin = binOf('20ft', { payload: 0 });
+    const types = [type('a', 60, 40, 30, 371), type('b', 30, 20, 20, 12)];
+    const plan = pack(bin, types, { budgetMs: 1e9 });
+    verify(bin, types, plan);
+    expect(plan.bins).toHaveLength(1);
   });
 });
 
