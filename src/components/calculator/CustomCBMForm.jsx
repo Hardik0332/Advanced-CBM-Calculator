@@ -268,6 +268,9 @@ const CustomCBMForm = memo(({
                 role="combobox"
                 aria-expanded={isDropdownOpen && matchingGroups.length > 0}
                 aria-controls="item-name-listbox"
+                aria-activedescendant={
+                  isDropdownOpen && matchingGroups[highlightIdx] ? `item-name-option-${highlightIdx}` : undefined
+                }
                 aria-autocomplete="list"
                 className="w-full max-w-full bg-white/80 dark:bg-surface-800/80 border border-surface-200 dark:border-surface-700
                            rounded-xl px-3 py-2.5 text-sm font-medium text-surface-800 dark:text-surface-50
@@ -283,6 +286,7 @@ const CustomCBMForm = memo(({
             <div
               id="item-name-listbox"
               role="listbox"
+              aria-label="Matching products"
               className="absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-xl shadow-lg divide-y divide-surface-100 dark:divide-surface-700"
             >
               {matchingGroups.map((group, idx) => {
@@ -291,8 +295,10 @@ const CustomCBMForm = memo(({
                 return (
                   <button
                     key={product.id}
+                    id={`item-name-option-${idx}`}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={isHighlighted}
                     onMouseDown={(e) => {
                       // Prevent input blur before onClick fires
@@ -388,15 +394,16 @@ const CustomCBMForm = memo(({
 
         {/* ── Unit selector ── */}
         <div className="mb-4 space-y-1.5">
-          <label className="block text-xs font-semibold text-surface-500 dark:text-surface-300 uppercase tracking-wider">
+          <span id="unit-label" className="block text-xs font-semibold text-surface-500 dark:text-surface-300 uppercase tracking-wider">
             Unit
-          </label>
-          <div className="grid grid-cols-5 gap-1.5">
+          </span>
+          <div role="group" aria-labelledby="unit-label" className="grid grid-cols-5 gap-1.5">
             {['mm', 'cm', 'inches', 'feet', 'meters'].map((u) => (
               <button
                 key={u}
                 id={`unit-${u}`}
                 onClick={() => updateForm('unit', u)}
+                aria-pressed={form.unit === u}
                 className={`py-2 px-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wide max-w-full truncate
                   ${form.unit === u
                     ? 'bg-accent-50 dark:bg-accent-900/40 text-accent-700 dark:text-accent-300 border border-accent-300 dark:border-accent-700'
@@ -470,15 +477,16 @@ const CustomCBMForm = memo(({
 
           {/* ── Pack mode pill-toggle ── */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-surface-500 dark:text-surface-300 uppercase tracking-wider">
+            <span id="pack-mode-label" className="block text-xs font-semibold text-surface-500 dark:text-surface-300 uppercase tracking-wider">
               Pack Configuration
-            </label>
-            <div className="flex gap-1 p-1 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700">
+            </span>
+            <div role="group" aria-labelledby="pack-mode-label" className="flex gap-1 p-1 rounded-full bg-surface-100 dark:bg-surface-800 border border-surface-200 dark:border-surface-700">
               {PACK_MODES.map(({ id, label }) => (
                 <button
                   key={id}
                   id={`pack-mode-${id}`}
                   onClick={() => handlePackModeChange(id)}
+                  aria-pressed={packMode === id}
                   className={`${pillBase} ${packMode === id ? pillActive : pillInactive}`}
                 >
                   {label}

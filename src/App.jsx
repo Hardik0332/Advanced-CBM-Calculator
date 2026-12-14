@@ -161,7 +161,7 @@ function App() {
           onOpenBackup={() => setBackupOpen(true)} />
 
         {/* ── MAIN GRID ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
+        <main className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
           {/* Left: Custom CBM Form */}
           <CustomCBMForm
             form={form}
@@ -247,7 +247,7 @@ function App() {
             setSummaryData={setSummaryData}
             clearDirectory={clearDirectory}
           />
-        </div>
+        </main>
 
         <footer className="mt-8 text-center text-xs text-surface-600 dark:text-surface-400 pb-6">
           CBM Calculator Dashboard &nbsp;·&nbsp; Volume in m³ &nbsp;·&nbsp;

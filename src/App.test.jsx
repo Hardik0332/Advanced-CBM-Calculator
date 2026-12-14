@@ -50,6 +50,14 @@ describe('App renders', () => {
     expect(html).toContain('Active Shipment');
   });
 
+  it('has a main landmark, and says which unit and pack mode are selected', () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain('<main');
+    expect(html).toMatch(/id="unit-cm"[^>]*aria-pressed="true"/);
+    expect(html).toMatch(/id="unit-mm"[^>]*aria-pressed="false"/);
+    expect(html).toMatch(/id="pack-mode-single"[^>]*aria-pressed="true"/);
+  });
+
   it('renders the company-profile entry point in the header', () => {
     const html = renderToStaticMarkup(<App />);
     expect(html).toContain('company-profile-btn');
