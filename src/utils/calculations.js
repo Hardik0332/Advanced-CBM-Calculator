@@ -3,6 +3,16 @@
  */
 import { safeNum, safeNonNegative, trimFloat } from './numbers';
 
+/** Short form of each dimension unit, for labels inside inputs. */
+const UNIT_ABBR = { mm: 'mm', cm: 'cm', inches: 'in', feet: 'ft', meters: 'm' };
+
+/**
+ * The usual abbreviation of a unit: 'feet' → 'ft'. An unknown unit is returned as it is.
+ * @param {string} u
+ * @returns {string}
+ */
+export const unitAbbr = (u) => (Object.hasOwn(UNIT_ABBR, u) ? UNIT_ABBR[u] : u);
+
 /**
  * Convert a dimension value to centimeters.
  *
