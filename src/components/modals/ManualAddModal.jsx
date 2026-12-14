@@ -12,7 +12,7 @@ import FormInput from '../ui/FormInput';
 import Modal from '../ui/Modal';
 import { CheckCircleIcon, FileDocIcon } from '../icons/Icons';
 import { IMPORT_COLORS, IMPORT_ICONS } from '../../utils/fileParser';
-import { calcCBM } from '../../utils/calculations';
+import { calcCBM, unitAbbr } from '../../utils/calculations';
 import { netPerShipper } from '../../utils/shipmentItems';
 
 const EMPTY_FORM = {
@@ -146,21 +146,21 @@ const ManualAddModal = memo(({ isOpen, onClose, onSave, editingProduct }) => {
               label="Length"
               value={f.length}
               onChange={(v) => up('length', v)}
-              suffix={f.unit.slice(0, 2)}
+              suffix={unitAbbr(f.unit)}
             />
             <FormInput
               id="manual-w"
               label="Width"
               value={f.width}
               onChange={(v) => up('width', v)}
-              suffix={f.unit.slice(0, 2)}
+              suffix={unitAbbr(f.unit)}
             />
             <FormInput
               id="manual-h"
               label="Height"
               value={f.height}
               onChange={(v) => up('height', v)}
-              suffix={f.unit.slice(0, 2)}
+              suffix={unitAbbr(f.unit)}
             />
           </div>
           <div className="grid grid-cols-5 gap-1.5">

@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback, useRef, memo } from 'react';
 import FormInput from '../ui/FormInput';
 import { PlusIcon, WarningIcon } from '../icons/Icons';
-import { fmtCBM } from '../../utils/calculations';
+import { fmtCBM, unitAbbr } from '../../utils/calculations';
 import { useShortcut } from '../../hooks/useKeyboardShortcuts';
 
 /* ─── small helpers ────────────────────────────────────────────────────────── */
@@ -447,21 +447,21 @@ const CustomCBMForm = memo(({
             label="L"
             value={form.length}
             onChange={(v) => updateForm('length', v)}
-            suffix={form.unit.slice(0, 2)}
+            suffix={unitAbbr(form.unit)}
           />
           <FormInput
             id="dim-width"
             label="W"
             value={form.width}
             onChange={(v) => updateForm('width', v)}
-            suffix={form.unit.slice(0, 2)}
+            suffix={unitAbbr(form.unit)}
           />
           <FormInput
             id="dim-height"
             label="H"
             value={form.height}
             onChange={(v) => updateForm('height', v)}
-            suffix={form.unit.slice(0, 2)}
+            suffix={unitAbbr(form.unit)}
           />
         </div>
 

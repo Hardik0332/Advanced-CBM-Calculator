@@ -16,7 +16,19 @@ import {
   FREIGHT_MODES,
   normalizeFreightMode,
   containersNeeded,
+  unitAbbr,
 } from './calculations';
+
+describe('unitAbbr', () => {
+  it('uses the usual short form of every unit', () => {
+    expect(['mm', 'cm', 'inches', 'feet', 'meters'].map(unitAbbr)).toEqual(['mm', 'cm', 'in', 'ft', 'm']);
+  });
+
+  it('returns an unknown unit as it is', () => {
+    expect(unitAbbr('yards')).toBe('yards');
+    expect(unitAbbr('constructor')).toBe('constructor');
+  });
+});
 
 describe('toCm', () => {
   it('passes cm through unchanged', () => {
