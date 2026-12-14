@@ -104,6 +104,7 @@ export const buildItemRecords = (shipment, freight = null) => {
         hsCode: str(item.hsCode),
         origin: str(item.origin),
         notes: str(item.notes),
+        noStack: item.noStack === true,
 
         /* Dimensions in the unit the user entered, and in cm. Both are carried
            because a packing list quotes the original while a customs or carrier
