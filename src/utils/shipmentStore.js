@@ -11,6 +11,7 @@ import { DEFAULT_COUNTRY, isValidCountry } from './countryProfiles';
 import { DEFAULT_CARRIER, isValidCarrier } from './carrierProfiles';
 import { normalizeLoading } from './loadPlan';
 import { normalizeCosts } from './costCompare';
+import { normalizeHandling } from './labels/labels';
 import { safeNonNegative } from './numbers';
 import { normalizeMeta, wrap } from './schema';
 
@@ -89,6 +90,7 @@ export const metaFromRaw = (raw) => {
     ruleOverrides: m.ruleOverrides || {},
     loading: normalizeLoading(m.loading),
     costs: normalizeCosts(m.costs),
+    handling: normalizeHandling(m.handling),
     trade,
   };
 };

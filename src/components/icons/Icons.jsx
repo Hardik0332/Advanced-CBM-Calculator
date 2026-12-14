@@ -153,6 +153,12 @@ export const ClipboardIcon = () => (
   </svg>
 );
 
+export const TagIcon = () => (
+  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M3 5v6.17a2 2 0 00.59 1.42l7.82 7.82a2 2 0 002.83 0l6.17-6.17a2 2 0 000-2.83L12.59 3.59A2 2 0 0011.17 3H5a2 2 0 00-2 2z" />
+  </svg>
+);
+
 export const PaperclipIcon = () => (
   <svg className="w-4 h-4 no-theme-transition" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
     <path strokeLinecap="round" strokeLinejoin="round" d="M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1119.5 7.372L8.552 18.32m.009-.01l-.01.01m5.699-9.941l-7.81 7.81a1.5 1.5 0 002.112 2.13" />
