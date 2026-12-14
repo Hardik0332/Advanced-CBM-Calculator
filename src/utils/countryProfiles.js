@@ -375,9 +375,9 @@ export const COUNTRY_OPTION_GROUPS = [
 
 /** Is this a country selection the app understands? */
 export const isValidCountry = (key) =>
-  Boolean(COUNTRY_PROFILES[key]) ||
-  Boolean(COUNTRY_FAMILY_MAP[key]) ||
-  Boolean(UNRESEARCHED_COUNTRIES[key]);
+  Object.hasOwn(COUNTRY_PROFILES, key) ||
+  Object.hasOwn(COUNTRY_FAMILY_MAP, key) ||
+  Object.hasOwn(UNRESEARCHED_COUNTRIES, key);
 
 /**
  * Display label for any selectable country key, mapped or researched.

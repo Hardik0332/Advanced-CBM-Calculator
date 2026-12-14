@@ -10,6 +10,7 @@ import {
   EditIcon,
   CopyIcon,
   FileDocIcon,
+  ShareIcon,
 } from '../icons/Icons';
 import {
   CONTAINERS,
@@ -29,6 +30,7 @@ import FreightWorkings from './FreightWorkings';
 import ShipmentRulesPanel from './ShipmentRulesPanel';
 import ShipmentDetailsPanel from './ShipmentDetailsPanel';
 import LoadPlanModal from '../load/LoadPlanModal';
+import ShareLinkModal from '../modals/ShareLinkModal';
 import CostCompareModal from '../modals/CostCompareModal';
 import { EMPTY_COSTS, hasRates } from '../../utils/costCompare';
 import { DEFAULT_LOADING, buildLoadPlan } from '../../utils/loadPlan';
@@ -132,6 +134,7 @@ const ActiveShipment = memo(({
   clearShipment,
   handleAddProductToShipment,
 }) => {
+  const activeRecord = shipments?.find((s) => s.id === activeShipmentId);
   const [isDragOver, setIsDragOver] = useState(false);
   /* Which of the two outbound panels is open: 'export', 'email', or none. One at a
      time rather than stacked — two dialogs both trapping Tab fight over focus, and
@@ -183,6 +186,7 @@ const ActiveShipment = memo(({
   const overWeight = payloadCapKg ? totals.grossWeight - payloadCapKg : 0;
   const [loadOpen, setLoadOpen] = useState(false);
   const [costsOpen, setCostsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   /* The real answer beside the volume estimate: every carton placed, in a container this
      size. Deferred so it never holds up typing, kept short, and skipped for the rare
      shipment long enough to be noticed. */
@@ -269,6 +273,16 @@ const ActiveShipment = memo(({
                 >
                   <FileDocIcon /> Export
                 </button>
+                {activeRecord && (
+                  <button
+                    id="share-link-btn"
+                    onClick={() => setShareOpen(true)}
+                    title="Share a link to this shipment"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-accent-700 dark:text-accent-300 bg-accent-50 dark:bg-accent-900/40 border border-accent-200 dark:border-accent-800 hover:bg-accent-100 dark:hover:bg-accent-900/60"
+                  >
+                    <ShareIcon /> Share link
+                  </button>
+                )}
                 <button
                   onClick={clearShipment}
                   title="Clear all"
@@ -864,6 +878,18 @@ const ActiveShipment = memo(({
         setItemLoading={setItemLoading}
         poNumber={poNumber}
       />
+
+      {activeRecord && (
+        <ShareLinkModal
+          isOpen={shareOpen}
+          onClose={() => setShareOpen(false)}
+          shipment={shipment}
+          meta={activeRecord.meta}
+          name={activeRecord.name}
+          company={company}
+          currency={trade?.currency || company?.defaultCurrency || 'USD'}
+        />
+      )}
 
       <CostCompareModal
         isOpen={costsOpen}

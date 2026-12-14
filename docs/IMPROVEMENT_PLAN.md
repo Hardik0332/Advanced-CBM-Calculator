@@ -581,6 +581,22 @@ imported on demand, so it stays out of the first load.
 
 ---
 
+## Phase 9 — Shareable link
+
+**Implementation note.** Done. `utils/shareLink.js` packs a shipment into the part of the address after
+`#`, which browsers never send to the server. `Root.jsx` picks the app or `SharedShipment` on load.
+
+- **Fields are listed one by one.** A field added to the app later stays out of links until someone adds
+  it to `FIELDS`. Only add to the end of that list: links already sent must still open.
+- **A link is untrusted input.** It is capped before unpacking and goes through the same checks as saved
+  data. Testing it found that `isValidContainerType('constructor')` was true; those checks now use
+  `Object.hasOwn`.
+- **The shared page never reads or writes saved data.** It has its own crash screen, because the app's
+  offers "Reset everything". "Save a copy" hands over through `sessionStorage`, and the app adds it.
+- Someone on an older offline copy of the app sees their own shipments instead, until they update.
+
+---
+
 ## Verification
 
 **Automated** — `npm test`. Existing 64 assertions across

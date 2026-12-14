@@ -270,7 +270,7 @@ export const CARRIER_OPTION_GROUPS = [
 ];
 
 /** Is this a carrier selection the app understands? */
-export const isValidCarrier = (key) => Boolean(CARRIER_PROFILES[key]);
+export const isValidCarrier = (key) => Object.hasOwn(CARRIER_PROFILES, key);
 
 /** Display label for any carrier key, falling back to the default profile's label. */
 export const carrierLabel = (key) =>

@@ -187,6 +187,27 @@ export const copyShipment = (list, source) =>
     },
   });
 
+/**
+ * Add a shipment someone shared, and open it. It gets its own ids, and a new name if that
+ * one is taken. A first-time visitor has nothing but one untouched blank shipment, which
+ * gives up its place.
+ *
+ * @param {object} store
+ * @param {{name: string, items: Array<object>, meta: object}} shared
+ */
+export const addSharedCopy = (store, { name, items, meta }) => {
+  const [first] = store.list;
+  const unused = store.list.length === 1 && first.items.length === 0 && first.updatedAt === first.createdAt;
+  const used = unused ? [] : store.list;
+  const clean = String(name ?? '').trim().slice(0, 80) || nextName(used);
+  const record = newShipment({
+    name: hasName(used, clean) ? copyName(used, clean) : clean,
+    items: items.map((item) => ({ ...item, id: genItemId() })),
+    meta,
+  });
+  return addShipment({ ...store, list: used }, record);
+};
+
 /** Rename. A blank name is ignored rather than leaving an unnamed row. */
 export const renameShipment = (store, id, name) => {
   const clean = String(name ?? '').trim().slice(0, 80);

@@ -24,6 +24,7 @@ import {
 } from '../utils/schema';
 import {
   SHIPMENT_SOFT_CAP,
+  addSharedCopy,
   addShipment,
   copyShipment,
   createStore,
@@ -39,6 +40,7 @@ import {
   selectShipment,
   serializeList,
 } from '../utils/shipmentStore';
+import { takeSharedCopy } from '../utils/shareLink';
 
 const readList = () =>
   migrateShipments(readPersisted(STORAGE_KEYS.shipments, isShipmentsIntact)).items.map((s) => ({
@@ -56,7 +58,10 @@ const readLegacy = () => {
 
 const loadStore = () => {
   const saved = readList();
-  return createStore(saved.length > 0 ? saved : readLegacy(), readJSON(STORAGE_KEYS.activeShipment));
+  const store = createStore(saved.length > 0 ? saved : readLegacy(), readJSON(STORAGE_KEYS.activeShipment));
+  // "Save a copy" on a shared link ends here.
+  const copy = takeSharedCopy();
+  return copy ? addSharedCopy(store, copy) : store;
 };
 
 /**

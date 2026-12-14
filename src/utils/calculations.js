@@ -197,9 +197,10 @@ export const CONTAINER_OPTIONS = [
   NO_CONTAINER,
 ];
 
-/** Is this a container selection the app understands? */
+/** Is this a container selection the app understands? `hasOwn`, because a shared link can
+    say anything, and every object answers to "constructor". */
 export const isValidContainerType = (t) =>
-  Boolean(CONTAINERS[t]) || t === NO_CONTAINER || t === CUSTOM_CONTAINER;
+  Object.hasOwn(CONTAINERS, t) || t === NO_CONTAINER || t === CUSTOM_CONTAINER;
 
 /**
  * Resolve a container selection to a concrete capacity, or `null` when there is
@@ -280,7 +281,7 @@ export const FREIGHT_MODES = {
 /** Map legacy persisted freight mode values to current keys. */
 export const normalizeFreightMode = (m) => {
   if (m === 'ocean') return 'ocean_fcl';
-  return FREIGHT_MODES[m] ? m : 'ocean_fcl';
+  return Object.hasOwn(FREIGHT_MODES, m) ? m : 'ocean_fcl';
 };
 
 /**

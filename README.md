@@ -71,6 +71,14 @@
 - Minimum charges, fuel surcharge, other charges and transit days
 - Rates are saved with the shipment, and can be copied from your last one. No rates are built in
 
+### 🔗 Shareable Link
+- Send a buyer **a link that opens the shipment**, with the 3D loading view. No login, nothing to install
+- The shipment travels **inside the link**. It is not stored on a server and never reaches one
+- Unit prices only if you tick them. Shipping rates, addresses, tax numbers, HS codes and notes are never included
+- The reader can save their own copy to edit. Opening a link never changes their own shipments
+- A link is a copy of that moment: it cannot be updated or taken back
+- Very large shipments do not fit in a link; send a PDF or Excel file instead
+
 ### 📋 Product Directory
 - Save, search, edit, and delete products
 - Import from **CSV or Excel** with a guided 3-step wizard, into the directory or straight into a shipment
@@ -170,6 +178,7 @@ The app follows a strict MVC-style separation — pure logic in `utils/`, state 
 ```
 src/
 ├── main.jsx                      # Entry point, fonts, crash boundary
+├── Root.jsx                      # The app, or the page for a shared link
 ├── App.jsx                       # Orchestration only
 ├── utils/                        # Model — pure functions, no React
 │   ├── calculations.js           # Units, CBM, containers, container plan
@@ -184,6 +193,7 @@ src/
 │   ├── packing.js                # Places cartons in a container or on a pallet
 │   ├── loadPlan.js               # Loading plan: pallets, containers, steps, spare room
 │   ├── costCompare.js            # What each way of shipping costs, from the user's rates
+│   ├── shareLink.js              # A shipment packed into a link, and read back safely
 │   ├── share.js                  # Share sheet, .eml and mailto
 │   └── export/                   # Excel, CSV and the PDF documents
 ├── hooks/                        # State
@@ -195,8 +205,9 @@ src/
 │   └── useTheme.js
 └── components/
     ├── calculator/  shipment/  directory/   # The three panels
-    ├── modals/                              # Import, export, email, costs, profile, backup, shortcuts
+    ├── modals/                              # Import, export, email, link, costs, profile, backup, shortcuts
     ├── load/                                # 3D loading view (three.js, loaded on demand)
+    ├── shared/                              # The page a shared link opens
     ├── layout/  icons/
     └── ui/                                  # Modal shell, toasts, crash screen, updates
 ```

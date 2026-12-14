@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  addSharedCopy,
   addShipment,
   copyName,
   copyShipment,
@@ -95,6 +96,21 @@ describe('patchShipment', () => {
     const store = abc();
     expect(patchShipment(store, 'gone', 'items', [])).toBe(store);
     expect(patchShipment(store, 'a', 'items', (i) => i)).toBe(store);
+  });
+});
+
+describe('addSharedCopy', () => {
+  const shared = { name: 'Acme', items: [{ id: 'shared-0', name: 'X', quantity: 2 }], meta: metaFromRaw(null) };
+  it('takes the place of a first visit’s blank shipment', () => {
+    const next = addSharedCopy(createStore([], null), shared);
+    expect(next.list.map((s) => s.name)).toEqual(['Acme']);
+    expect(getActive(next).items[0].id).not.toBe('shared-0');
+  });
+  it('never replaces or renames anything the person has', () => {
+    const mine = createStore([rec('a', { name: 'acme', updatedAt: 2 }), rec('b')], 'b');
+    const next = addSharedCopy(mine, shared);
+    expect(next.list.slice(0, 2)).toEqual(mine.list);
+    expect(getActive(next).name).toBe('Acme (copy)');
   });
 });
 

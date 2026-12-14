@@ -16,6 +16,7 @@ import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ActiveShipment from './ActiveShipment';
 import { computeFreight } from '../../utils/freight';
+import { newShipment } from '../../utils/shipmentStore';
 
 /** 26 t of dense cargo in a 40' HC: legal on the plate, illegal on a US highway. */
 const item = {
@@ -45,7 +46,7 @@ const totals = {
 const noop = () => {};
 
 /** Mirrors the derivations `useShipment` exposes, so the shapes stay in step. */
-const render = (freightArgs = {}) => {
+const render = (freightArgs = {}, props = {}) => {
   const freight = computeFreight({
     items: [item],
     totals,
@@ -93,6 +94,7 @@ const render = (freightArgs = {}) => {
       handleDuplicateItem={noop}
       clearShipment={noop}
       handleAddProductToShipment={noop}
+      {...props}
     />
   );
 };
@@ -111,6 +113,12 @@ describe('ActiveShipment renders the shipment panel', () => {
     expect(html).toContain('Carton by carton: fits in 1 × 40&#x27;HC');
     // Opened on demand only.
     expect(html).not.toContain('Load as');
+  });
+
+  it('offers a link only for a saved shipment it can read in full', () => {
+    expect(render()).not.toContain('Share link');
+    const saved = newShipment({ items: [item] });
+    expect(render({}, { shipments: [saved], activeShipmentId: saved.id })).toContain('Share link');
   });
 
   it('offers the cost comparison', () => {

@@ -21,7 +21,7 @@ export const PALLETS = {
 export const DEFAULT_LOADING = { pallet: '', palletHeightCm: 180, palletMaxKg: 1000, stackPallets: false };
 
 export const normalizeLoading = (raw) => ({
-  pallet: PALLETS[raw?.pallet] ? raw.pallet : '',
+  pallet: Object.hasOwn(PALLETS, raw?.pallet) ? raw.pallet : '',
   palletHeightCm: safeNonNegative(raw?.palletHeightCm) || DEFAULT_LOADING.palletHeightCm,
   palletMaxKg: safeNonNegative(raw?.palletMaxKg) || DEFAULT_LOADING.palletMaxKg,
   stackPallets: raw?.stackPallets === true,
