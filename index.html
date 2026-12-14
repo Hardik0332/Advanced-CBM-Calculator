@@ -6,12 +6,14 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CBM Calculator — Shipping Dashboard</title>
+  <title>CBM Calculator: volume, container loading and freight</title>
   <meta name="description"
-    content="Professional CBM (Cubic Meter) calculator dashboard for shipping logistics. Calculate volume, weight, and manage shipments with ease." />
+    content="Free CBM calculator. Work out the volume of your cartons in cubic meters, see them loaded in a 3D container, compare freight costs and print packing lists. No sign-up." />
+  <link rel="canonical" href="https://advanced-cbm-calculator.web.app/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="CBM Calculator" />
-  <meta property="og:title" content="CBM Calculator — Shipping Dashboard" />
+  <meta property="og:title" content="CBM Calculator: volume, container loading and freight" />
+  <meta property="og:url" content="https://advanced-cbm-calculator.web.app/" />
   <meta property="og:description" content="Calculate shipping volume and weight, plan containers, and export trade documents." />
   <meta property="og:image" content="https://advanced-cbm-calculator.web.app/pwa-512.png" />
   <meta property="og:image:width" content="512" />
@@ -31,10 +33,25 @@
       document.documentElement.classList.toggle('dark', dark);
     })();
   </script>
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "CBM Calculator",
+      "url": "https://advanced-cbm-calculator.web.app/",
+      "description": "Works out carton volume in cubic meters, plans container loading in 3D, compares freight costs and prints shipping documents.",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Any",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    }
+  </script>
 </head>
 
 <body id="app-body" class="min-h-screen">
   <div id="root"></div>
+  <noscript>
+    <p>The calculator needs JavaScript. These <a href="/guides/">shipping guides</a> work without it.</p>
+  </noscript>
   <script type="module" src="/src/main.jsx"></script>
 </body>
 

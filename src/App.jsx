@@ -21,6 +21,7 @@ import BackupModal from './components/modals/BackupModal';
 import NoticeToast from './components/ui/NoticeToast';
 import AppUpdate from './components/ui/AppUpdate';
 import { useShortcut } from './hooks/useKeyboardShortcuts';
+import { GUIDES, guidePath } from './utils/guideList';
 
 function App() {
   const [summaryData, setSummaryData] = useState(null);
@@ -254,6 +255,13 @@ function App() {
         </main>
 
         <footer className="mt-8 text-center text-xs text-surface-600 dark:text-surface-400 pb-6">
+          <nav aria-label="Guides" className="mb-3 flex flex-wrap justify-center gap-x-4 gap-y-1.5">
+            {GUIDES.map((g) => (
+              <a key={g.slug} href={guidePath(g.slug)} className="underline underline-offset-2 hover:text-accent-600 dark:hover:text-accent-300">
+                {g.short}
+              </a>
+            ))}
+          </nav>
           CBM Calculator Dashboard &nbsp;·&nbsp; Volume in m³ &nbsp;·&nbsp;
           Weight in kg
         </footer>

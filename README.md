@@ -88,6 +88,10 @@
 - A link is a copy of that moment: it cannot be updated or taken back
 - Very large shipments do not fit in a link; send a PDF or Excel file instead
 
+### 📖 Guides
+- Six short pages at [/guides/](https://advanced-cbm-calculator.web.app/guides/): calculating CBM, cartons and pallets in a container, container sizes, LCL or FCL, and volumetric weight
+- Plain pages that open without JavaScript. Their tables come from the calculator's own code, so the two cannot disagree
+
 ### 📋 Product Directory
 - Save, search, edit, and delete products
 - Import from **CSV or Excel** with a guided 3-step wizard, into the directory or straight into a shipment
@@ -186,6 +190,7 @@ npm run icons      # Regenerate the app icons from public/favicon.svg
 The app follows a strict MVC-style separation — pure logic in `utils/`, state in `hooks/`, UI in `components/`.
 
 ```
+guides/                           # The guide pages, written into the build by a Vite plugin
 src/
 ├── main.jsx                      # Entry point, fonts, crash boundary
 ├── Root.jsx                      # The app, or the page for a shared link

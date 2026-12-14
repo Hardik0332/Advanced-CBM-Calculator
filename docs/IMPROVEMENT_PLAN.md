@@ -635,6 +635,23 @@ plus `--no-hinting --layout-features='' --notdef-outline`.
 
 ---
 
+## Phase 12 — Guides, and being found in a search
+
+**Implementation note.** Done. `guides/vitePlugin.js` writes finished HTML pages, `sitemap.xml` and
+`robots.txt` into the build. `content.js` holds the words and `numbers.js` asks the app's own code for
+the figures.
+
+- To add a guide: a name in `src/utils/guideList.js` and an entry in `guides/content.js`. The tests check
+  titles, descriptions, links, and that no figure is missing. Change `UPDATED` in `render.js` with the words.
+- The guides are left out of the offline copy, and the service worker must not answer for `/guides/`
+  (`navigateFallbackDenylist`), or people with the app installed would get the app there. `firebase.json`
+  likewise sends a missing guide to a real 404.
+- **Checking the tables against other sites found a packing fault:** ten 120 × 100 cm pallets fit in a 20 ft
+  container when some are turned, and the packer found nine. `floorLayer` in `packing.js` now builds a
+  floor from interlocking pieces, for pallets with different goods on them too.
+
+---
+
 ## Verification
 
 **Automated** — `npm test`. Existing 64 assertions across

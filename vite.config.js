@@ -1,11 +1,13 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { guides } from './guides/vitePlugin'
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     react(),
+    guides(),
     VitePWA({
       // The page offers the new version; it is never swapped in mid-shipment.
       registerType: 'prompt',
@@ -33,7 +35,11 @@ export default defineConfig({
         globIgnores: [
           // jsPDF's HTML-to-PDF extras: 375 kB it only asks for in calls this app never makes.
           '**/{html2canvas,index.es,purify.es}-*.js',
+          // Pages of their own, always read from the site.
+          'guides/**',
         ],
+        // Without this, anyone with the app installed would get the app at a guide's address.
+        navigateFallbackDenylist: [/^\/guides(\/|$)/, /^\/(sitemap\.xml|robots\.txt)$/],
       },
     }),
   ],
