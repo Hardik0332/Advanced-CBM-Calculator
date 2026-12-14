@@ -20,6 +20,17 @@
   <meta name="twitter:card" content="summary" />
   <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#100f0d" media="(prefers-color-scheme: dark)" />
+  <script>
+    // Set the theme before the first paint, so a dark page never flashes white.
+    // Same rules as readTheme in src/hooks/useTheme.js.
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('cbm-theme'); } catch (e) { /* storage blocked */ }
+      var dark = saved === 'dark' ||
+        (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('dark', dark);
+    })();
+  </script>
 </head>
 
 <body id="app-body" class="min-h-screen">
