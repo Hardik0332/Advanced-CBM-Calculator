@@ -112,6 +112,7 @@ const ProductDirectory = memo(({
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
               placeholder="Search products…"
+              aria-label="Search products"
               className="w-full pl-9 pr-3 py-2 bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-xl text-sm font-medium text-surface-800 dark:text-surface-50 placeholder-surface-400 dark:placeholder-surface-400 focus:outline-none focus:ring-2 focus:ring-accent-500/40"
             />
           </div>
@@ -173,7 +174,20 @@ const ProductDirectory = memo(({
                               : 'bg-white/60 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 hover:border-surface-300 dark:hover:border-surface-700 hover:bg-white/80 dark:hover:bg-surface-800/80'
                           }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
+                        {/* The keyboard's way to open a card. Not a <button>, which would stop
+                            some browsers dragging the card by it. Its clicks reach the card. */}
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={isActive}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Enter' && e.key !== ' ') return;
+                            if (e.ctrlKey || e.metaKey) return; // Ctrl/⌘ + Enter adds to the shipment
+                            e.preventDefault();
+                            if (!e.repeat) handleProductClick(product);
+                          }}
+                          className="flex items-center justify-between gap-2 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500/60"
+                        >
                           <div className="flex items-center gap-2.5 min-w-0">
                             <span className="text-xl flex-shrink-0">
                               {product.icon}
