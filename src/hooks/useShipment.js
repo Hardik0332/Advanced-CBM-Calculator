@@ -246,6 +246,7 @@ export function useShipment() {
     ruleOverrides,
     loading,
     costs,
+    handling,
     trade,
   } = active.meta;
   const setPoNumber = useCallback(
@@ -324,6 +325,9 @@ export function useShipment() {
     (next) => setMeta((m) => ({ ...m, costs: typeof next === 'function' ? next(m.costs) : next })),
     [setMeta]
   );
+
+  /** Which handling marks the carton labels carry. */
+  const setHandling = useCallback((next) => setMeta((m) => ({ ...m, handling: next })), [setMeta]);
 
   /** Patch one setting of how the container is loaded. */
   const updateLoading = useCallback(
@@ -912,6 +916,8 @@ export function useShipment() {
     setItemLoading,
     costs,
     setCosts,
+    handling,
+    setHandling,
     handleEditItem,
     handleDuplicateItem,
     clearShipment,

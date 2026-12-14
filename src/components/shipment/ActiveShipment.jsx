@@ -11,6 +11,7 @@ import {
   CopyIcon,
   FileDocIcon,
   ShareIcon,
+  TagIcon,
 } from '../icons/Icons';
 import {
   CONTAINERS,
@@ -30,6 +31,7 @@ import FreightWorkings from './FreightWorkings';
 import ShipmentRulesPanel from './ShipmentRulesPanel';
 import ShipmentDetailsPanel from './ShipmentDetailsPanel';
 import LoadPlanModal from '../load/LoadPlanModal';
+import LabelsModal from '../modals/LabelsModal';
 import ShareLinkModal from '../modals/ShareLinkModal';
 import CostCompareModal from '../modals/CostCompareModal';
 import { EMPTY_COSTS, hasRates } from '../../utils/costCompare';
@@ -85,6 +87,8 @@ const UtilizationBar = ({ pct, danger }) => (
   </div>
 );
 
+const NO_MARKS = [];
+
 const ActiveShipment = memo(({
   shipments,
   activeShipmentId,
@@ -129,6 +133,8 @@ const ActiveShipment = memo(({
   setItemLoading,
   costs = EMPTY_COSTS,
   setCosts,
+  handling = NO_MARKS,
+  setHandling,
   handleEditItem,
   handleDuplicateItem,
   clearShipment,
@@ -187,6 +193,7 @@ const ActiveShipment = memo(({
   const [loadOpen, setLoadOpen] = useState(false);
   const [costsOpen, setCostsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [labelsOpen, setLabelsOpen] = useState(false);
   /* The real answer beside the volume estimate: every carton placed, in a container this
      size. Deferred so it never holds up typing, kept short, and skipped for the rare
      shipment long enough to be noticed. */
@@ -272,6 +279,14 @@ const ActiveShipment = memo(({
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white bg-accent-600 hover:bg-accent-700 border border-accent-600 shadow-panel"
                 >
                   <FileDocIcon /> Export
+                </button>
+                <button
+                  id="labels-btn"
+                  onClick={() => setLabelsOpen(true)}
+                  title="Print carton labels"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-accent-700 dark:text-accent-300 bg-accent-50 dark:bg-accent-900/40 border border-accent-200 dark:border-accent-800 hover:bg-accent-100 dark:hover:bg-accent-900/60"
+                >
+                  <TagIcon /> Labels
                 </button>
                 {activeRecord && (
                   <button
@@ -877,6 +892,14 @@ const ActiveShipment = memo(({
         updateLoading={updateLoading}
         setItemLoading={setItemLoading}
         poNumber={poNumber}
+      />
+
+      <LabelsModal
+        isOpen={labelsOpen}
+        onClose={() => setLabelsOpen(false)}
+        exportArgs={exportArgs}
+        handling={handling}
+        setHandling={setHandling}
       />
 
       {activeRecord && (

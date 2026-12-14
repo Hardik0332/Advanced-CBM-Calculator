@@ -71,6 +71,15 @@
 - Minimum charges, fuel surcharge, other charges and transit days
 - Rates are saved with the shipment, and can be copied from your last one. No rates are built in
 
+### 🏷️ Carton Labels
+- A label for **every carton**: "12 / 47", buyer, PO, product, quantity, weights, size, shipping marks and origin
+- A part-filled last carton gets its own quantity and net weight
+- For **label printers** (100 × 150 mm, 4 × 6 in, 100 × 100 mm), plain A4 or Letter cut by hand, or sticker sheets
+- **Code 128 barcode** with the PO and carton number, or the SKU
+- Handling marks: this way up, fragile, keep dry, do not stack
+- Print all, one product, or a range; several per carton; start part-way down a used sticker sheet
+- Print at 100% ("Actual size"). The barcode is not GS1-128 or SSCC, which need a company number from GS1
+
 ### 🔗 Shareable Link
 - Send a buyer **a link that opens the shipment**, with the 3D loading view. No login, nothing to install
 - The shipment travels **inside the link**. It is not stored on a server and never reaches one
@@ -196,6 +205,7 @@ src/
 │   ├── costCompare.js            # What each way of shipping costs, from the user's rates
 │   ├── shareLink.js              # A shipment packed into a link, and read back safely
 │   ├── share.js                  # Share sheet, .eml and mailto
+│   ├── labels/                   # Carton labels: content, layout and barcode
 │   └── export/                   # Excel, CSV and the PDF documents
 ├── hooks/                        # State
 │   ├── useShipment.js            # The open shipment, the form and the directory
@@ -206,7 +216,7 @@ src/
 │   └── useTheme.js
 └── components/
     ├── calculator/  shipment/  directory/   # The three panels
-    ├── modals/                              # Import, export, email, link, costs, profile, backup, shortcuts
+    ├── modals/                              # Import, export, email, link, labels, costs, profile, backup, shortcuts
     ├── load/                                # 3D loading view (three.js, loaded on demand)
     ├── shared/                              # The page a shared link opens
     ├── layout/  icons/

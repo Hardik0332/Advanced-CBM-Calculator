@@ -618,6 +618,23 @@ plus `--no-hinting --layout-features='' --notdef-outline`.
 
 ---
 
+## Phase 11 — Carton labels
+
+**Implementation note.** Done. `utils/labels/labels.js` decides what each label says,
+`labelLayout.js` arranges it as shapes in millimetres, and `LabelPreview` (SVG) and
+`export/pdf/labels.js` draw the same shapes, so the preview cannot differ from the print.
+
+- Each part takes a share of the height and its text is fitted to it, so one design serves a 150 mm label
+  and a 68 mm sticker. Tests check that nothing leaves the label on any size, with very long text too.
+- **Barcodes are never printed finer than 0.25 mm per bar.** A code that would need it is left out and the
+  screen says so. Checked by reading them back from the PDFs with ZXing at 300 and 203 dpi.
+- Paper and fields are remembered in this browser (`cbm-labels`); handling marks are saved with the shipment.
+- A part-filled carton shows the gross weight of a full one, as the packing list does: the app does not
+  know the empty carton's weight.
+- Not done: SSCC / GS1-128 (needs the user's GS1 number), and carton number ranges on the packing list.
+
+---
+
 ## Verification
 
 **Automated** — `npm test`. Existing 64 assertions across

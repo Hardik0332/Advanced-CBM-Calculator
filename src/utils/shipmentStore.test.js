@@ -65,6 +65,12 @@ describe('loading settings', () => {
     });
   });
 
+  it('keep the handling marks, and only real ones', () => {
+    const saved = JSON.parse(JSON.stringify(serializeList([rec('a', { meta: metaFromRaw({ handling: ['dry', 'x', 'up'] }) })])));
+    expect(metaFromRaw(migrateShipments(saved).items[0].meta).handling).toEqual(['up', 'dry']);
+    expect(metaFromRaw(null).handling).toEqual([]);
+  });
+
   it('default to loose cartons for shipments saved before they existed', () => {
     expect(metaFromRaw(null).loading.pallet).toBe('');
   });

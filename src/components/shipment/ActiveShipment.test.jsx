@@ -121,6 +121,10 @@ describe('ActiveShipment renders the shipment panel', () => {
     expect(render({}, { shipments: [saved], activeShipmentId: saved.id })).toContain('Share link');
   });
 
+  it('offers carton labels', () => {
+    expect(render()).toContain('Print carton labels');
+  });
+
   it('offers the cost comparison', () => {
     expect(render()).toContain('Compare shipping costs');
     expect(render()).toContain('Enter your rates');
