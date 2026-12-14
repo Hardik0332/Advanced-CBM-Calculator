@@ -1,49 +1,18 @@
 /**
  * Unicode support for the PDF documents.
  *
- * jsPDF's built-in Helvetica is a WinAnsi (cp1252) font. Any character outside that
- * range — Devanagari, CJK, Cyrillic, Greek, and even a plain `₹` or `—` — does not
- * render as itself. It renders as a wrong glyph or nothing, silently. For an app
- * whose users import product names in whatever script their supplier uses, that
- * means a packing list that looks fine to the developer and is unreadable to the
- * consignee.
+ * jsPDF's built-in Helvetica only knows Western European letters. Anything else — Hindi,
+ * Turkish, Chinese, even ₹ — comes out as a wrong letter or nothing, silently. For an app
+ * whose users import names in whatever script their supplier uses, that meant a packing list
+ * that looked fine to the sender and was unreadable to the buyer.
  *
- * The honest options are: embed a Unicode font (adds hundreds of kB), or detect the
- * problem and say so. This module does both, in that order of preference:
- *
- *  1. `analyseText` scans the strings a document will actually print and classifies
- *     what is out of range.
- *  2. If a font pack is available it is `import()`ed **lazily** — nothing is added
- *     to the default bundle, and a Latin-only shipment never downloads it.
- *  3. If no pack covers the script, `notes` explains which characters will not
- *     render and the caller surfaces that through `showNotice` — rather than
- *     emitting a document full of `?` and letting the user discover it.
- *
- * No font binary ships in this change. Registering one is a data drop into
- * `fonts/` plus an entry in `FONT_PACKS`; the detection and the warning path are
- * what make that drop safe to do later, and what stop the current build lying
- * about what it can render.
+ * This module finds out what a document needs and gets it ready; `unicodeText.js` does the
+ * printing. Nothing is downloaded for a shipment in plain Western letters.
  */
-
-/**
- * Characters WinAnsi can represent: ASCII, Latin-1 Supplement, and the handful of
- * punctuation and symbols cp1252 maps into 0x80–0x9F.
- */
-const WINANSI_EXTRAS = new Set([
-  0x20ac, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160,
-  0x2039, 0x0152, 0x017d, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014,
-  0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0x017e, 0x0178,
-]);
-
-/**
- * Whitespace that is not a printable glyph but is handled correctly.
- *
- * `splitTextToSize` breaks on these and jsPDF never tries to draw them, so they
- * must not count as unrenderable. Without this a company address entered across
- * three lines — the normal case — produced "2 characters cannot be rendered" on
- * every single export, which trains users to ignore a warning that matters.
- */
-const RENDERABLE_CONTROL = new Set([0x09, 0x0a, 0x0d]); // tab, LF, CR
+import regularUrl from './fonts/Arimo-Regular.ttf?url';
+import boldUrl from './fonts/Arimo-Bold.ttf?url';
+import { createPainter } from './textPainter';
+import { FONT_NAME, enableUnicode, isWinAnsi, kindOf } from './unicodeText';
 
 /**
  * Symbols the font lacks that have a plain equivalent.
@@ -63,10 +32,18 @@ const PLAIN = [
   [/′/g, "'"],
   [/″/g, '"'],
   [/[\u2000-\u200a\u202f]/g, ' '],
-  [/[\u200b-\u200d\ufeff]/g, ''],
+  [/[\u200b\ufeff]/g, ''],
 ];
 
-export const pdfSafe = (text) => PLAIN.reduce((s, [from, to]) => s.replace(from, to), text);
+/* Invisible marks that decide how letters join in Hindi, Persian and emoji. Anywhere else
+   they are stray, usually pasted from a web page. */
+const JOINERS = /[\u200c\u200d]/g;
+const USES_JOINERS = /[\u0600-\u0dff\u{1f000}-\u{1faff}]/u;
+
+export const pdfSafe = (text) => {
+  const plain = PLAIN.reduce((s, [from, to]) => s.replace(from, to), text);
+  return USES_JOINERS.test(plain) ? plain : plain.replace(JOINERS, '');
+};
 
 /** A copy of an export context with every printable string made safe. */
 export const pdfSafeContext = (value, key = '') => {
@@ -77,13 +54,6 @@ export const pdfSafeContext = (value, key = '') => {
   }
   return value;
 };
-
-/** Can the default font render this code point? */
-const isWinAnsi = (cp) =>
-  (cp >= 0x20 && cp <= 0x7e) ||
-  (cp >= 0xa0 && cp <= 0xff) ||
-  WINANSI_EXTRAS.has(cp) ||
-  RENDERABLE_CONTROL.has(cp);
 
 /**
  * Unicode ranges we can name, so a warning can say "Devanagari" rather than
@@ -121,17 +91,6 @@ const scriptOf = (cp) => {
 };
 
 /**
- * Font packs available for lazy loading.
- *
- * Each entry needs a `load()` returning `{ name, style, base64 }` and the set of
- * scripts it covers. Empty by design in this build — see the module note. Adding a
- * pack requires no change to any document.
- *
- * @type {Array<{id: string, label: string, scripts: string[], load: () => Promise<object>}>}
- */
-export const FONT_PACKS = [];
-
-/**
  * Scan text for characters the default font cannot render.
  *
  * @param {Array<string>} strings
@@ -157,103 +116,85 @@ export const analyseText = (strings) => {
 };
 
 /**
- * Every string a document will print, gathered from an export context.
+ * Every string in an export context.
  *
- * Numbers are excluded deliberately — they are always ASCII by the time they reach
- * the PDF, and scanning them would waste time on the largest part of the data.
+ * All of them rather than a list of the printed ones: a list has to be kept in step with
+ * three documents, and a field missed from it would lose its letters without a word. Reading
+ * a few that are not printed costs nothing but, at worst, an unneeded font.
  *
- * @param {object} ctx - A `buildExportContext` result.
+ * @param {*} value
  * @returns {Array<string>}
  */
-export const collectStrings = (ctx) => {
-  const out = [];
-  const push = (v) => {
-    if (typeof v === 'string' && v) out.push(v);
-  };
-
-  for (const r of ctx?.records || []) {
-    push(r.name);
-    push(r.description);
-    push(r.marks);
-    push(r.packingString);
-    push(r.notes);
-    push(r.origin);
-    push(r.sku);
+export const collectStrings = (value, key = '') => {
+  if (typeof value === 'string') return value && key !== 'logo' ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap((v) => collectStrings(v));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).flatMap(([k, v]) => collectStrings(v, k));
   }
+  return [];
+};
 
-  const c = ctx?.company;
-  if (c) [c.name, c.address, c.email, c.website].forEach(push);
+const toBase64 = (buffer) => {
+  const bytes = new Uint8Array(buffer);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(s);
+};
 
-  const m = ctx?.meta;
-  if (m) {
-    [
-      m.poNumber, m.invoiceNo, m.marksNumbers, m.notes, m.portOfLoading,
-      m.portOfDischarge, m.vesselFlight, m.incoterm,
-    ].forEach(push);
-  }
-
-  for (const party of [ctx?.shipper, ctx?.consignee, ctx?.notify]) {
-    if (party) [party.name, party.address, party.contact].forEach(push);
-  }
-
-  return out;
+const fetchFont = async (url) => {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Font not loaded: ${response.status}`);
+  return toBase64(await response.arrayBuffer());
 };
 
 /**
- * Prepare a document's font, loading a Unicode pack only if the content needs one.
+ * Make a document able to print what is in `ctx`.
  *
- * Never throws: a failed font load must degrade to "the document renders with a
- * warning", not "the export dies". A user with a Devanagari product name still
- * needs their packing list.
+ * Never throws. Without the font those lines are drawn instead, and without either they
+ * print wrongly and `notes` says so: a user still needs their packing list.
  *
  * @param {object} doc - A jsPDF instance.
  * @param {object} ctx - A `buildExportContext` result.
- * @returns {Promise<{font: string, unicode: boolean, notes: string[]}>}
+ * @param {object} [tools] - Replaced in tests, where there is no browser.
+ * @returns {Promise<{notes: () => string[]}>} Ask for the notes after drawing the document.
  */
-export const prepareFont = async (doc, ctx) => {
-  const analysis = analyseText(collectStrings(ctx));
-  if (analysis.ok) return { font: 'helvetica', unicode: false, notes: [] };
+export const prepareFont = async (
+  doc, ctx, { loadFont = fetchFont, painter = createPainter() } = {}
+) => {
+  const kinds = new Set(
+    collectStrings(ctx).flatMap((s) => s.normalize('NFC').split(/\r?\n/).map(kindOf))
+  );
+  if (!kinds.has('font') && !kinds.has('drawn')) return { notes: () => [] };
 
-  const needed = new Set(analysis.scripts);
-  const pack = FONT_PACKS.find((p) => p.scripts.some((s) => needed.has(s)));
-
-  if (pack) {
+  let hasFont = false;
+  if (kinds.has('font')) {
     try {
-      const { name, style, base64 } = await pack.load();
-      doc.addFileToVFS(`${name}.ttf`, base64);
-      doc.addFont(`${name}.ttf`, name, style || 'normal');
-      doc.setFont(name);
-
-      // A pack may cover only some of what the document contains.
-      const uncovered = [...needed].filter((s) => !pack.scripts.includes(s));
-      return {
-        font: name,
-        unicode: true,
-        notes: uncovered.length
-          ? [
-              `${pack.label} covers most of this document, but ${uncovered.join(', ')} ` +
-                'characters may still not render.',
-            ]
-          : [],
-      };
+      const [regular, bold] = await Promise.all([loadFont(regularUrl), loadFont(boldUrl)]);
+      for (const [style, data] of [['normal', regular], ['bold', bold]]) {
+        doc.addFileToVFS(`${FONT_NAME}-${style}.ttf`, data);
+        doc.addFont(`${FONT_NAME}-${style}.ttf`, FONT_NAME, style);
+      }
+      hasFont = true;
     } catch {
-      /* fall through to the warning path */
+      /* drawn instead */
     }
   }
 
-  /* No pack, or the load failed. Say exactly what will be wrong and where — a
-     vague "some characters may not display" is not actionable. */
-  const scriptList = analysis.scripts.filter((s) => s !== 'other');
+  /* Marks above and below the letters need more room between lines than Latin does. The
+     table plugin reads this too, so its rows grow to match. */
+  if (painter && kinds.has('drawn')) doc.setLineHeightFactor(1.36);
+
+  const { failed } = enableUnicode(doc, { hasFont, painter });
   return {
-    font: 'helvetica',
-    unicode: false,
-    notes: [
-      `${analysis.count} character${analysis.count === 1 ? '' : 's'} in this shipment ` +
-        `cannot be rendered by the PDF's built-in font` +
-        (scriptList.length ? ` (${scriptList.join(', ')})` : '') +
-        `${analysis.samples.length ? `: ${analysis.samples.join(' ')}` : ''}. ` +
-        'They will print incorrectly. Use the Excel or CSV export for these names, ' +
-        'or transliterate them.',
-    ],
+    notes: () => {
+      const { count, scripts, samples } = analyseText([...failed]);
+      if (count === 0) return [];
+      const named = scripts.filter((s) => s !== 'other');
+      return [
+        `This device has no letters for ${named.length > 0 ? named.join(', ') : 'some characters'} ` +
+          `(${samples.join(' ')}), so they will print incorrectly. Export from another device, ` +
+          'or use the Excel or CSV export for these names.',
+      ];
+    },
   };
 };

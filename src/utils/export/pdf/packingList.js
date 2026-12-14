@@ -157,6 +157,15 @@ export const renderPackingList = (doc, ctx, { autoTable, firstPage = 1 }) => {
     columnStyles[i] = { cellWidth: 'auto', halign: c.align || 'left' };
   });
 
+  /* One long product name took width from every other column, and "50×40×30 cm" breaking
+     over two lines made every row twice as tall. Sizes keep their line, within reason. */
+  const sizeIdx = columns.findIndex((c) => c.key === 'dimsLabel');
+  if (sizeIdx >= 0) {
+    doc.setFontSize(TYPE.tableBody);
+    const widest = body.reduce((w, r) => Math.max(w, doc.getTextWidth(r[sizeIdx])), 0);
+    columnStyles[sizeIdx].minCellWidth = Math.min(widest + 4, 36);
+  }
+
   /* Carried-forward running subtotal.
      Accumulated as cells are drawn, then stamped at the foot of every page except
      the last — the convention on a multi-page packing list, and the only way a

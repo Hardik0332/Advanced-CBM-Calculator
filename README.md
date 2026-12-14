@@ -101,6 +101,7 @@ Chargeable weight is the larger of gross and volumetric for Air and Courier. Car
 
 ### 📤 Export
 - **PDF** — Packing List, Shipment Summary and Commercial Invoice, with your letterhead and logo
+- PDFs print names in **any language your device can show**: Hindi, Turkish, Arabic, Chinese, Russian and more
 - **Excel** — multi-sheet workbook with every figure
 - **CSV** — one table at a time, for another system to read
 

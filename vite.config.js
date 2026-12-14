@@ -29,7 +29,7 @@ export default defineConfig({
         /* Everything needed to import and export with no connection, spreadsheet and PDF
            libraries included — they still load on demand, just from the offline copy.
            Fonts are the Latin ranges; other scripts use a system font when offline. */
-        globPatterns: ['**/*.{js,css,html}', '**/*-latin-*.woff2'],
+        globPatterns: ['**/*.{js,css,html}', '**/*-latin-*.woff2', '**/Arimo-*.ttf'],
         globIgnores: [
           // jsPDF's HTML-to-PDF extras: 375 kB it only asks for in calls this app never makes.
           '**/{html2canvas,index.es,purify.es}-*.js',

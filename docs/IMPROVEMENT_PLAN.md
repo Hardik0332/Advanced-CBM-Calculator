@@ -597,6 +597,27 @@ imported on demand, so it stays out of the first load.
 
 ---
 
+## Phase 10 — PDFs in every language
+
+**Implementation note.** Done. `pdf/unicodeText.js` replaces each document's own text and measuring
+functions, so the three documents and the table plugin needed no changes. Each line is:
+
+- **plain** (Western European): Helvetica as before, and nothing extra is downloaded;
+- **font** (Turkish, Polish, Vietnamese, Greek, Cyrillic, ₹…): real, searchable text in Arimo, which has
+  Helvetica's letter widths. Fetched only when needed, and kept for offline use;
+- **drawn** (Hindi and other Indian scripts, Arabic, Hebrew, Chinese, Japanese, Korean, Thai, emoji):
+  a 360 dpi picture drawn by the browser, because jsPDF cannot join or reorder letters. Not selectable
+  or searchable, about 7 kB per distinct name.
+
+If the device has no letters for a script, the warning names the characters.
+
+`fonts/Arimo-*.ttf` is Arimo (SIL Open Font License, included) cut down with fontTools to the ranges in
+`FONT_RANGES`. A test checks that list against the font. To rebuild it, use `pyftsubset` with
+`--unicodes` for Latin to U+024F, Greek, Cyrillic to U+052F, U+1E00-1EFF, punctuation and currency signs,
+plus `--no-hinting --layout-features='' --notdef-outline`.
+
+---
+
 ## Verification
 
 **Automated** — `npm test`. Existing 64 assertions across

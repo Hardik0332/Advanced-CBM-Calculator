@@ -186,7 +186,8 @@ export const letterhead = (cur, { title, company = null, refs = [], logoDataUrl 
     doc.setTextColor(...COLORS.ink);
     const nameLines = doc.splitTextToSize(String(company.name), leftWidth - (textX - PAGE.marginX));
     doc.text(nameLines, textX, leftY + 3.4);
-    leftY += 3.4 + (nameLines.length - 1) * 4.4;
+    const nameLead = (doc.getFontSize() * doc.getLineHeightFactor()) / doc.internal.scaleFactor;
+    leftY += 3.4 + (nameLines.length - 1) * nameLead;
 
     doc.setFontSize(TYPE.small);
     doc.setFont(doc.getFont().fontName, 'normal');
@@ -209,7 +210,8 @@ export const letterhead = (cur, { title, company = null, refs = [], logoDataUrl 
       const wrapped = doc.splitTextToSize(String(line), leftWidth - (textX - PAGE.marginX));
       leftY += LEAD.small;
       doc.text(wrapped, textX, leftY);
-      leftY += (wrapped.length - 1) * LEAD.small;
+      leftY +=
+        ((wrapped.length - 1) * doc.getFontSize() * doc.getLineHeightFactor()) / doc.internal.scaleFactor;
     }
   }
 

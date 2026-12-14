@@ -61,7 +61,7 @@ const renderOne = async ({ jsPDF, autoTable, spec, ctx }) => {
 
   const font = await prepareFont(doc, ctx);
   const result = spec.render(doc, ctx, { autoTable }) || {};
-  return { doc, result, fontNotes: font.notes };
+  return { doc, result, fontNotes: font.notes() };
 };
 
 /**
@@ -138,7 +138,6 @@ export const exportPDF = async (rawCtx, opts = {}) => {
   });
 
   const font = await prepareFont(doc, ctx);
-  warnings.push(...font.notes);
 
   specs.forEach((spec, i) => {
     if (i > 0) doc.addPage();
@@ -147,6 +146,7 @@ export const exportPDF = async (rawCtx, opts = {}) => {
     warnings.push(...(result.warnings || []));
     pages += result.pages || 0;
   });
+  warnings.push(...font.notes());
 
   const filename = exportFileName('shipment-documents', ctx.meta?.poNumber, 'pdf');
   emit(doc, filename);

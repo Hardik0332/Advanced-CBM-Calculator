@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { fmtCell, orientationFor } from './export/pdf/layout';
-import { analyseText, collectStrings, FONT_PACKS } from './export/pdf/unicodeFont';
+import { analyseText, collectStrings } from './export/pdf/unicodeFont';
 import {
   CSV_TABLES,
   DEFAULT_CSV_TABLE,
@@ -167,15 +167,6 @@ describe('collectStrings', () => {
     expect(() => collectStrings({})).not.toThrow();
     expect(() => collectStrings(null)).not.toThrow();
     expect(collectStrings(null)).toEqual([]);
-  });
-});
-
-describe('FONT_PACKS', () => {
-  it('ships empty, and the detection path warns instead of embedding a font', () => {
-    /* No font binary ships in this change. The detection and warning path is what
-       makes dropping one in later safe — and what stops the current build implying
-       it can render a script it cannot. */
-    expect(FONT_PACKS).toEqual([]);
   });
 });
 
