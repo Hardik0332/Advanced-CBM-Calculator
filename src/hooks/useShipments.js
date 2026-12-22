@@ -41,6 +41,7 @@ import {
   serializeList,
 } from '../utils/shipmentStore';
 import { takeSharedCopy } from '../utils/shareLink';
+import { sampleShipment } from '../utils/sampleShipment';
 
 const readList = () =>
   migrateShipments(readPersisted(STORAGE_KEYS.shipments, isShipmentsIntact)).items.map((s) => ({
@@ -137,6 +138,13 @@ export function useShipments({ showNotice, reportStorageError }) {
     return {
       select: (id) => setStore((s) => selectShipment(s, id)),
       create: () => add(newShipment({ name: nextName(list) }), 'New shipment started'),
+      addSample: () => {
+        setStore((s) => addSharedCopy(s, sampleShipment()));
+        showNotice(
+          { type: 'success', message: 'This is an example', detail: 'Try everything. Press New when you are ready for your own.' },
+          7000
+        );
+      },
       duplicate: (id) => {
         const source = list.find((s) => s.id === id);
         if (source) add(copyShipment(list, source), 'Shipment duplicated');

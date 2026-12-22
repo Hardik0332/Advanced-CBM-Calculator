@@ -49,6 +49,7 @@
 - **Road-legal payload limits** by destination country, not only the container's own rating
 - Overfill warnings with multi-container suggestions
 - **3D loading view** — see below
+- **Sample shipment** — one click fills an empty app with an example to explore
 - **Saved shipments** — keep several, and switch, rename, duplicate or delete them
 - PO number, parties, ports, Incoterm and other document details per shipment
 - Undo toast for all destructive actions — no blocking confirm dialogs

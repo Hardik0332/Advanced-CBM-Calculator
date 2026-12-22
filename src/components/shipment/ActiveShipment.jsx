@@ -344,6 +344,22 @@ const ActiveShipment = memo(({
               <p className="text-surface-600 dark:text-surface-400 text-xs mt-1">
                 Add items from the form or product directory
               </p>
+              {/* Only for someone with nothing here yet; it would be in the way of real work. */}
+              {shipmentActions && !shipments.some((s) => s.items.length > 0) && (
+                <>
+                  <button
+                    id="sample-btn"
+                    type="button"
+                    onClick={shipmentActions.addSample}
+                    className="mt-5 flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-accent-700 dark:text-accent-300 bg-accent-50 dark:bg-accent-900/40 border border-accent-200 dark:border-accent-800 hover:bg-accent-100 dark:hover:bg-accent-900/60"
+                  >
+                    Try with a sample shipment
+                  </button>
+                  <p className="text-surface-600 dark:text-surface-400 text-xs mt-2">
+                    See the 3D loading, documents and labels with example goods
+                  </p>
+                </>
+              )}
             </div>
           ) : (
             shipment.map((item, idx) => {

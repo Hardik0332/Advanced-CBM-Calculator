@@ -125,6 +125,13 @@ describe('ActiveShipment renders the shipment panel', () => {
     expect(render()).toContain('Print carton labels');
   });
 
+  it('offers a sample only to someone with nothing saved', () => {
+    const empty = newShipment();
+    const props = { shipment: [], activeShipmentId: empty.id, shipmentActions: {} };
+    expect(render({}, { ...props, shipments: [empty] })).toContain('Try with a sample shipment');
+    expect(render({}, { ...props, shipments: [empty, newShipment({ items: [item] })] })).not.toContain('Try with a sample');
+  });
+
   it('offers the cost comparison', () => {
     expect(render()).toContain('Compare shipping costs');
     expect(render()).toContain('Enter your rates');
