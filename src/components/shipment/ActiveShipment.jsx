@@ -385,11 +385,12 @@ const ActiveShipment = memo(({
                 >
                   <div className="p-4">
                     <div className="flex items-start justify-between gap-2 mb-3">
+                      {/* On a phone the buttons take half the row, so the text wraps there. */}
                       <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-surface-800 dark:text-surface-50 truncate">
+                        <h3 className="text-sm font-bold text-surface-800 dark:text-surface-50 break-words sm:truncate">
                           {item.name}
                         </h3>
-                        <p className="text-xs text-surface-500 dark:text-surface-300 mt-0.5 truncate">
+                        <p className="text-xs text-surface-500 dark:text-surface-300 mt-0.5 break-words sm:truncate">
                           {item.length || item.width || item.height
                             ? `${item.length}×${item.width}×${item.height} ${item.unit}`
                             : `pre-calc ${fmtCBM(item.cbmPerShipper)} m³`
