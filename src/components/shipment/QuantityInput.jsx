@@ -9,13 +9,17 @@ import { useState } from 'react';
 
 const QuantityInput = ({ value, onCommit, ...props }) => {
   const [draft, setDraft] = useState(null);
+  const shown = draft ?? value;
+  const digits = String(shown).length;
 
   return (
     <input
       {...props}
       type="number"
       min="1"
-      value={draft ?? value}
+      value={shown}
+      // The usual width holds four digits; grow for more rather than hide the last ones.
+      style={digits > 4 ? { width: `calc(${Math.min(digits, 9)}ch + 0.75rem)` } : undefined}
       onChange={(e) => {
         setDraft(e.target.value);
         const n = parseInt(e.target.value, 10);

@@ -132,6 +132,12 @@ describe('ActiveShipment renders the shipment panel', () => {
     expect(render({}, { ...props, shipments: [empty, newShipment({ items: [item] })] })).not.toContain('Try with a sample');
   });
 
+  it('widens the quantity box only for numbers that would not fit', () => {
+    const box = (quantity) => render({}, { shipment: [{ ...item, quantity }] }).match(/<input[^>]*id="qty-input-0"[^>]*>/)[0];
+    expect(box(9999)).not.toContain('style=');
+    expect(box(12000)).toContain('5ch');
+  });
+
   it('offers the cost comparison', () => {
     expect(render()).toContain('Compare shipping costs');
     expect(render()).toContain('Enter your rates');

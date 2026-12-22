@@ -588,7 +588,7 @@ const ActiveShipment = memo(({
                     </p>
                   </div>
                   <p
-                    className={`text-xs font-bold font-mono ${colorStyles[t.color].text} tabular-nums truncate`}
+                    className={`text-xs font-bold font-mono ${colorStyles[t.color].text} tabular-nums break-words`}
                   >
                     {t.value}
                   </p>
