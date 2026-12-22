@@ -66,6 +66,7 @@ export const buildItemRecords = (shipment, freight = null) => {
     if (line?.id != null) lines.set(line.id, line);
   }
   const divisor = safeNonNegative(freight?.volumetricDivisor);
+  let cartonsBefore = 0;
 
   return (shipment || [])
     .filter((item) => item && typeof item === 'object')
@@ -82,6 +83,12 @@ export const buildItemRecords = (shipment, freight = null) => {
       const netPerUnit = safeNonNegative(item.netWeightPerUnit);
       const grossPerShipper = safeNonNegative(item.grossWeightPerShipper);
       const cbmPerShipper = safeNonNegative(item.cbmPerShipper);
+
+      /* Cartons are numbered through the shipment in list order. The packing list and the
+         carton labels both read these, so a number on a box is always on the list. */
+      const cartonFirst = cartonsBefore + 1;
+      const cartonLast = cartonsBefore + quantity;
+      cartonsBefore = cartonLast;
 
       const line = lines.get(item.id);
       const cm3PerShipper = line ? line.cm3PerShipper : length && width && height
@@ -117,6 +124,11 @@ export const buildItemRecords = (shipment, freight = null) => {
         widthCm: raw(toCm(width, unit)),
         heightCm: raw(toCm(height, unit)),
         dimsLabel: length && width && height ? `${length}×${width}×${height} ${unit}` : null,
+
+        cartonFirst,
+        cartonLast,
+        // An en dash: Excel reads "1-12" in a CSV as the 12th of January.
+        cartonNos: quantity === 1 ? String(cartonFirst) : `${cartonFirst}–${cartonLast}`,
 
         packSize,
         packingString: str(item.packingString),
@@ -186,6 +198,9 @@ export const buildTotalsRecord = (records, totals = null) => {
     widthCm: null,
     heightCm: null,
     dimsLabel: null,
+    cartonFirst: null,
+    cartonLast: null,
+    cartonNos: null,
     packSize: null,
     packingString: null,
     quantity: totals ? clampInt(totals.shippers, 0) : sum('quantity'),
@@ -228,6 +243,7 @@ const col = (key, label, opts = {}) => ({ key, label, width: 12, ...opts });
 /** Packing-list columns — the classic document layout. */
 export const PACKING_LIST_COLUMNS = [
   col('idx', '#', { width: 4, z: '0', align: 'center' }),
+  col('cartonNos', 'Carton Nos', { width: 12 }),
   col('marks', 'Marks & Nos', { width: 14, trade: true }),
   col('name', 'Description', { width: 30 }),
   col('hsCode', 'HS Code', { width: 12, trade: true }),

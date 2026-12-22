@@ -631,7 +631,9 @@ plus `--no-hinting --layout-features='' --notdef-outline`.
 - Paper and fields are remembered in this browser (`cbm-labels`); handling marks are saved with the shipment.
 - A part-filled carton shows the gross weight of a full one, as the packing list does: the app does not
   know the empty carton's weight.
-- Not done: SSCC / GS1-128 (needs the user's GS1 number), and carton number ranges on the packing list.
+- Not done: SSCC / GS1-128 (needs the user's GS1 number).
+- The packing list prints each product's carton numbers. Both read `cartonFirst` and `cartonLast` from
+  `buildItemRecords`, so they cannot differ.
 
 ---
 

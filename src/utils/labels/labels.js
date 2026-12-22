@@ -87,20 +87,13 @@ const shortLast = (r) => {
 };
 
 /**
- * Number every carton, product after product.
+ * Every product's run of carton numbers, as the packing list prints them.
  * @param {Array<object>} records - From `buildExportContext`.
  * @returns {{total: number, runs: Array<{record: object, first: number, last: number}>}}
  */
 export const numberCartons = (records) => {
-  let next = 1;
-  const runs = records
-    .filter((r) => r.quantity > 0)
-    .map((record) => {
-      const first = next;
-      next += record.quantity;
-      return { record, first, last: next - 1 };
-    });
-  return { total: next - 1, runs };
+  const runs = records.map((record) => ({ record, first: record.cartonFirst, last: record.cartonLast }));
+  return { total: runs.at(-1)?.last ?? 0, runs };
 };
 
 const originLine = (origin) => {
@@ -173,6 +166,9 @@ export const labelNotes = (ctx, numbered, settings) => {
       `The last carton of ${named(short)} is part-filled. Its label shows the right quantity and net weight, ` +
         'but the gross weight of a full carton, as on your packing list.'
     );
+  }
+  if (settings.numbering === 'product' && numbered.runs.length > 1) {
+    notes.push('Your packing list numbers cartons through the whole shipment, so these labels will not match it.');
   }
   if (settings.show.to && !ctx.consignee?.name) {
     notes.push('No buyer is chosen, so labels have no “To”. Choose one under Shipment & Document Details.');

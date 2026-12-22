@@ -81,6 +81,18 @@ describe('what a label says', () => {
     expect(sum('Net weight')).toBeCloseTo(ctx.totalsRecord.netTotal);
   });
 
+  it('uses the numbers printed on the packing list', () => {
+    expect(ctx.records.map((r) => r.cartonNos)).toEqual(['1–3', '4–5']);
+    expect(context([item('a', 1), item('b', 12)]).records.map((r) => r.cartonNos)).toEqual(['1', '2–13']);
+    expect(ctx.totalsRecord.cartonNos).toBeNull();
+    const numbered = numberCartons(ctx.records);
+    for (const r of ctx.records) {
+      for (const n of [r.cartonFirst, r.cartonLast]) expect(label(ctx, n).product).toBe(r.name);
+    }
+    expect(labelNotes(ctx, numbered, settings({ numbering: 'product' })).join()).toContain('will not match');
+    expect(labelNotes(ctx, numbered, settings()).join()).not.toContain('will not match');
+  });
+
   it('prefers a product’s own marks and origin, and its loading rule', () => {
     expect(label(ctx, 1)).toMatchObject({ origin: 'MADE IN INDIA', marks: '', handling: [] });
     expect(label(ctx, 4, settings(), ['up'])).toMatchObject({ origin: 'ORIGIN: CN', marks: 'OWN', handling: ['up', 'nostack'] });

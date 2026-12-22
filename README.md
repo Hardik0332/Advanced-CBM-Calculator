@@ -77,6 +77,7 @@
 - For **label printers** (100 × 150 mm, 4 × 6 in, 100 × 100 mm), plain A4 or Letter cut by hand, or sticker sheets
 - **Code 128 barcode** with the PO and carton number, or the SKU
 - Handling marks: this way up, fragile, keep dry, do not stack
+- The packing list shows the same carton numbers, such as 1–12, beside each product
 - Print all, one product, or a range; several per carton; start part-way down a used sticker sheet
 - Print at 100% ("Actual size"). The barcode is not GS1-128 or SSCC, which need a company number from GS1
 
