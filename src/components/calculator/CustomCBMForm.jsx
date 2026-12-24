@@ -2,6 +2,7 @@ import { useState, useMemo, useCallback, useRef, memo } from 'react';
 import FormInput from '../ui/FormInput';
 import { PlusIcon, WarningIcon } from '../icons/Icons';
 import { fmtCBM, unitAbbr } from '../../utils/calculations';
+import { cartonsOf } from '../../utils/entryForm';
 import { useShortcut } from '../../hooks/useKeyboardShortcuts';
 
 /* ─── small helpers ────────────────────────────────────────────────────────── */
@@ -22,8 +23,11 @@ const pillInactive =
 /* ─── component ─────────────────────────────────────────────────────────────── */
 
 const CustomCBMForm = memo(({
+  basic = false,
   form,
   updateForm,
+  setFormCartons,
+  setFormPack,
   unitSwitch,
   convertFormUnits,
   dismissUnitSwitch,
@@ -130,8 +134,10 @@ const CustomCBMForm = memo(({
     if (!query) return [];
     const grouped = {};
     for (const p of products) {
-      const key = p.name.toLowerCase();
-      if (key.includes(query)) {
+      const name = p.name.toLowerCase();
+      // Basic has no variant picker, so each size is its own suggestion.
+      const key = basic ? p.id : name;
+      if (name.includes(query)) {
         if (!grouped[key]) grouped[key] = [];
         grouped[key].push(p);
       }
@@ -150,8 +156,8 @@ const CustomCBMForm = memo(({
         if (!aWord && bWord) return 1;
         return groupA[0].name.localeCompare(groupB[0].name);
       })
-      .slice(0, 5);
-  }, [query, products]);
+      .slice(0, basic ? 8 : 5);
+  }, [query, products, basic]);
 
   /** Shared selection logic for click + Enter key. */
   const selectGroup = useCallback((group) => {
@@ -241,7 +247,7 @@ const CustomCBMForm = memo(({
             </svg>
           </div>
           <h2 className="text-base font-bold text-surface-800 dark:text-surface-50 truncate">
-            {isEditingItem ? 'Edit Shipment Item' : 'Custom CBM Entry'}
+            {isEditingItem ? 'Edit Shipment Item' : basic ? 'Add Your Goods' : 'Custom CBM Entry'}
           </h2>
         </div>
 
@@ -342,7 +348,7 @@ const CustomCBMForm = memo(({
         </div>
 
         {/* ── Variant Dropdown ── */}
-        {availableVariants.length > 0 && (
+        {!basic && availableVariants.length > 0 && (
           <div className="mb-4 space-y-1.5 min-w-0 fade-in">
             <label
               htmlFor="variant-select"
@@ -472,8 +478,27 @@ const CustomCBMForm = memo(({
           />
         </div>
 
+        {/* ── Basic: cartons, and what is in one ── */}
+        {basic && (
+          <div className="mb-4 space-y-3">
+            <FormInput
+              id="carton-count"
+              label="Number of cartons"
+              value={cartonsOf(form)}
+              onChange={setFormCartons}
+              min="1"
+              step="1"
+              suffix="ctn"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <FormInput id="pack-size" label="Pieces / carton" value={form.packSize} onChange={setFormPack} min="1" step="1" suffix="pcs" />
+              <FormInput id="gross-weight" label="Carton weight" value={form.grossWeight} onChange={(v) => updateForm('grossWeight', v)} suffix="kg" />
+            </div>
+          </div>
+        )}
+
         {/* ══════════════ PACK SIZE SECTION ══════════════ */}
-        <div className="mb-4 space-y-2">
+        {!basic && <div className="mb-4 space-y-2">
 
           {/* ── Pack mode pill-toggle ── */}
           <div className="space-y-1.5">
@@ -591,10 +616,10 @@ const CustomCBMForm = memo(({
               )}
             </div>
           ) : null}
-        </div>
+        </div>}
 
         {/* ── Weights ── */}
-        <div className="grid grid-cols-2 gap-2 mb-2">
+        {!basic && <div className="grid grid-cols-2 gap-2 mb-2">
           <FormInput
             id="net-weight"
             label="Net Wt/Shipper"
@@ -609,10 +634,10 @@ const CustomCBMForm = memo(({
             onChange={(v) => updateForm('grossWeight', v)}
             suffix="kg"
           />
-        </div>
+        </div>}
 
         {/* Weight totals summary */}
-        {weightTotals && (
+        {!basic && weightTotals && (
           <>
             <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-surface-50 dark:bg-surface-800/50 border border-surface-200 dark:border-surface-700 mb-2">
               <div className="flex flex-col">
@@ -659,7 +684,7 @@ const CustomCBMForm = memo(({
         )}
 
         {/* ── Volume preview ── */}
-        {previewCBM > 0 && (
+        {!basic && previewCBM > 0 && (
           <div className="mb-2 p-3 rounded-xl bg-accent-50 dark:bg-accent-900/30 border border-accent-200 dark:border-accent-800 fade-in">
             <div className="flex justify-between items-center gap-2">
               <span className="text-xs text-surface-500 dark:text-surface-300 uppercase tracking-wider font-semibold flex items-center gap-1.5">
@@ -682,7 +707,7 @@ const CustomCBMForm = memo(({
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-accent-50 dark:bg-accent-900/30 border border-accent-200 dark:border-accent-800 mb-4">
             <div className="flex flex-col">
               <span className="text-[10px] text-surface-500 dark:text-surface-300 font-semibold uppercase tracking-wider">
-                CBM / Shipper
+                {basic ? 'CBM / carton' : 'CBM / Shipper'}
               </span>
               <span className="text-sm font-bold font-mono text-surface-700 dark:text-surface-300">
                 {fmtCBM(previewCBM)} m³
@@ -695,6 +720,11 @@ const CustomCBMForm = memo(({
               <span className="text-sm font-bold font-mono text-accent-600 dark:text-accent-300">
                 {fmtCBM(totalCBM)} m³
               </span>
+              {basic && Number(form.grossWeight) > 0 && (
+                <span className="text-[11px] font-bold font-mono text-surface-700 dark:text-surface-300">
+                  {weightTotals.totalGross} kg
+                </span>
+              )}
             </div>
           </div>
         )}

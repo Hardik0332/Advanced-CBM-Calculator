@@ -30,6 +30,10 @@ import ShipmentSwitcher from './ShipmentSwitcher';
 import FreightWorkings from './FreightWorkings';
 import ShipmentRulesPanel from './ShipmentRulesPanel';
 import ShipmentDetailsPanel from './ShipmentDetailsPanel';
+import BasicShipping from './BasicShipping';
+import HiddenSettingsNote from './HiddenSettingsNote';
+import QuickPdfButton from './QuickPdfButton';
+import { BASIC_CONTAINERS, containersNeeded } from '../../utils/basicMode';
 import LoadPlanModal from '../load/LoadPlanModal';
 import LabelsModal from '../modals/LabelsModal';
 import ShareLinkModal from '../modals/ShareLinkModal';
@@ -90,6 +94,9 @@ const UtilizationBar = ({ pct, danger }) => (
 const NO_MARKS = [];
 
 const ActiveShipment = memo(({
+  basic = false,
+  onOpenAdvanced,
+  onNotice,
   shipments,
   activeShipmentId,
   shipmentActions,
@@ -149,7 +156,7 @@ const ActiveShipment = memo(({
   const [outbound, setOutbound] = useState(null);
   const [emailDocuments, setEmailDocuments] = useState(null);
   useShortcut(['mod+e'], () => {
-    if (shipment.length > 0) setOutbound('export');
+    if (!basic && shipment.length > 0) setOutbound('export');
   });
   /* One row's trade fields open at a time. Keeps the list scannable and means the
      panel never pushes the totals off screen twice over. */
@@ -216,6 +223,7 @@ const ActiveShipment = memo(({
   const roadCapped = containerPlan?.payloadCapSource === 'road';
   const billed = billedFigure(freight);
   const isCustom = containerType === CUSTOM_CONTAINER;
+  const needed = containersNeeded(realFit, containerPlan);
 
   /* Everything an export needs, in the one shape `prepareExport` takes. `freight`
      is passed through rather than recomputed so a document cannot possibly quote a
@@ -272,6 +280,13 @@ const ActiveShipment = memo(({
                 {/* One entry point instead of three. With six CSV tables, six Excel
                     sheets and three PDF documents there is far more than three
                     outputs to offer, and a toolbar cannot express the combinations. */}
+                {basic ? (
+                  <QuickPdfButton
+                    exportArgs={exportArgs}
+                    needed={needed ? `${needed.count} × ${needed.name}` : ''}
+                    onNotice={onNotice}
+                  />
+                ) : <>
                 <button
                   id="export-btn"
                   onClick={() => setOutbound('export')}
@@ -288,6 +303,7 @@ const ActiveShipment = memo(({
                 >
                   <TagIcon /> Labels
                 </button>
+                </>}
                 {activeRecord && (
                   <button
                     id="share-link-btn"
@@ -316,11 +332,12 @@ const ActiveShipment = memo(({
             activeId={activeShipmentId}
             totalCbm={totals.cbm}
             actions={shipmentActions}
+            basic={basic}
           />
         )}
 
         {/* PO / Reference Number */}
-        <div className="mb-4">
+        {!basic && <div className="mb-4">
           <input
             id="po-number"
             type="text"
@@ -329,7 +346,7 @@ const ActiveShipment = memo(({
             placeholder="Shipment Reference / PO Number"
             className="w-full bg-white dark:bg-surface-800 border border-surface-200 dark:border-surface-700 rounded-xl px-3 py-2 text-sm font-medium text-surface-800 dark:text-surface-100 placeholder-surface-400 dark:placeholder-surface-400 focus:outline-none focus:ring-2 focus:ring-accent-500/40"
           />
-        </div>
+        </div>}
 
         {/* Items list */}
         <div className="flex-1 space-y-3 overflow-y-auto max-h-[320px] lg:max-h-[360px] pr-1">
@@ -356,7 +373,9 @@ const ActiveShipment = memo(({
                     Try with a sample shipment
                   </button>
                   <p className="text-surface-600 dark:text-surface-400 text-xs mt-2">
-                    See the 3D loading, documents and labels with example goods
+                    {basic
+                      ? 'See the 3D loading and shipping weight with example goods'
+                      : 'See the 3D loading, documents and labels with example goods'}
                   </p>
                 </>
               )}
@@ -371,7 +390,7 @@ const ActiveShipment = memo(({
                 item.packSize > 1 && lastBoxPcs > 0 && lastBoxPcs < item.packSize;
               const isFlashing = flashId === item.id;
               const isEditing = editingItemId === item.id;
-              const tradeOpen = tradeOpenId === item.id;
+              const tradeOpen = !basic && tradeOpenId === item.id;
               const hasTrade = ITEM_TRADE_FIELDS.some((f) => item[f] !== '' && item[f] != null);
 
               return (
@@ -394,7 +413,7 @@ const ActiveShipment = memo(({
                           {item.length || item.width || item.height
                             ? `${item.length}×${item.width}×${item.height} ${item.unit}`
                             : `pre-calc ${fmtCBM(item.cbmPerShipper)} m³`
-                          }{' '}· {item.packSize} pcs/shipper
+                          }{' '}· {item.packSize} {basic ? 'pcs/carton' : 'pcs/shipper'}
                           {item.packingString ? ` (${item.packingString})` : ''}
                         </p>
                         {hasPartialBox && (
@@ -409,7 +428,7 @@ const ActiveShipment = memo(({
                         {/* Trade fields live behind a toggle: they matter on an
                             invoice and are noise when checking whether a load fits.
                             The dot marks a line that already has some. */}
-                        <button
+                        {!basic && <button
                           id={`trade-item-${idx}`}
                           onClick={() => setTradeOpenId(tradeOpen ? null : item.id)}
                           title="HS code, price & origin"
@@ -428,7 +447,7 @@ const ActiveShipment = memo(({
                               aria-hidden="true"
                             />
                           )}
-                        </button>
+                        </button>}
                         <button
                           id={`edit-item-${idx}`}
                           onClick={() => handleEditItem(item)}
@@ -438,7 +457,7 @@ const ActiveShipment = memo(({
                         >
                           <EditIcon />
                         </button>
-                        <button
+                        {!basic && <button
                           id={`dup-item-${idx}`}
                           onClick={() => handleDuplicateItem(item)}
                           title="Duplicate"
@@ -446,7 +465,7 @@ const ActiveShipment = memo(({
                           className="p-1.5 rounded-lg text-surface-400 hover:text-teal-500 hover:bg-teal-50 dark:hover:bg-teal-950/30"
                         >
                           <CopyIcon />
-                        </button>
+                        </button>}
                         <button
                           id={`remove-item-${idx}`}
                           onClick={() => handleRemove(item.id)}
@@ -466,7 +485,7 @@ const ActiveShipment = memo(({
                         {/* Stats — wraps naturally based on actual container width */}
                         <div className="flex flex-wrap gap-x-5 gap-y-2 min-w-0 flex-1">
                           <div className="flex-shrink-0">
-                            <p className="text-[10px] text-surface-500 dark:text-surface-300 uppercase tracking-wider mb-0.5 whitespace-nowrap">CBM/ship</p>
+                            <p className="text-[10px] text-surface-500 dark:text-surface-300 uppercase tracking-wider mb-0.5 whitespace-nowrap">{basic ? 'CBM each' : 'CBM/ship'}</p>
                             <p className="text-xs font-mono font-bold text-accent-600 dark:text-accent-300">
                               {fmtCBMPrecise(item.cbmPerShipper)}
                             </p>
@@ -478,7 +497,7 @@ const ActiveShipment = memo(({
                             </p>
                           </div>
                           <div className="flex-shrink-0">
-                            <p className="text-[10px] text-surface-500 dark:text-surface-300 uppercase tracking-wider mb-0.5 whitespace-nowrap">Gross Wt (kg)</p>
+                            <p className="text-[10px] text-surface-500 dark:text-surface-300 uppercase tracking-wider mb-0.5 whitespace-nowrap">{basic ? 'Weight (kg)' : 'Gross Wt (kg)'}</p>
                             <p className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">{safeNum(totalWeight).toFixed(2)}</p>
                           </div>
                           {item.packSize > 1 && (
@@ -497,7 +516,7 @@ const ActiveShipment = memo(({
                               aria-label={`Decrease quantity of ${item.name}`}
                               className="w-7 h-7 rounded-lg bg-white dark:bg-surface-700 shadow-sm border border-surface-200 dark:border-surface-700 text-surface-700 dark:text-surface-300 hover:bg-surface-100 dark:hover:bg-surface-700 flex items-center justify-center text-sm font-bold">−</button>
                             <QuantityInput id={`qty-input-${idx}`} value={item.quantity} disabled={isEditing}
-                              aria-label={`Quantity of ${item.name} in shippers`}
+                              aria-label={`Quantity of ${item.name} in ${basic ? 'cartons' : 'shippers'}`}
                               onCommit={(n) => handleQuantityChange(item.id, n)}
                               className="w-10 h-7 mx-0.5 text-center bg-transparent border-none text-sm font-bold text-surface-800 dark:text-surface-100 focus:outline-none focus:ring-0" />
                             <button id={`qty-inc-${idx}`} disabled={isEditing} onClick={() => handleQuantityChange(item.id, item.quantity + 1)}
@@ -566,15 +585,15 @@ const ActiveShipment = memo(({
         {/* Grand totals + Container + Freight */}
         {shipment.length > 0 && (
           <div className="mt-5 pt-5 border-t border-surface-200 dark:border-surface-700 flex-shrink-0 space-y-4">
-            {/* 5 totals row */}
-            <div className="grid grid-cols-3 gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(90px, 1fr))' }}>
+            {/* Totals row: five, or Basic's four, which make two rows of two on a phone */}
+            <div className="grid grid-cols-3 gap-2" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(${basic ? 110 : 90}px, 1fr))` }}>
               {[
                 { label: 'Total CBM', value: fmtCBM(totals.cbm), color: 'indigo', icon: <BoxIcon /> },
-                { label: 'Net Wt', value: totals.netWeight.toFixed(2) + ' kg', color: 'cyan', icon: <ScaleIcon /> },
-                { label: 'Gross Wt', value: totals.grossWeight.toFixed(2) + ' kg', color: 'amber', icon: <ScaleIcon /> },
-                { label: 'Shippers', value: totals.shippers, color: 'emerald', icon: <TruckIcon /> },
+                !basic && { label: 'Net Wt', value: totals.netWeight.toFixed(2) + ' kg', color: 'cyan', icon: <ScaleIcon /> },
+                { label: basic ? 'Weight' : 'Gross Wt', value: totals.grossWeight.toFixed(2) + ' kg', color: 'amber', icon: <ScaleIcon /> },
+                { label: basic ? 'Cartons' : 'Shippers', value: totals.shippers, color: 'emerald', icon: <TruckIcon /> },
                 { label: 'Total Pcs', value: totals.totalPcs.toLocaleString(), color: 'violet', icon: <BoxIcon /> },
-              ].map((t) => (
+              ].filter(Boolean).map((t) => (
                 <div
                   key={t.label}
                   className={`rounded-xl ${colorStyles[t.color].bg} border ${colorStyles[t.color].border} p-2 text-center pulse-glow`}
@@ -596,6 +615,14 @@ const ActiveShipment = memo(({
               ))}
             </div>
 
+            {basic && (
+              <HiddenSettingsNote
+                containerType={containerType} freightMode={freightMode} destinationCountry={destinationCountry}
+                carrierProfile={carrierProfile} ruleOverrides={ruleOverrides} loading={loading}
+                onOpenAdvanced={onOpenAdvanced}
+              />
+            )}
+
             {/* Container utilization — volume + payload */}
             <div className="p-3 rounded-xl bg-surface-50 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700 space-y-3">
               <div className="flex items-center justify-between gap-2">
@@ -609,13 +636,13 @@ const ActiveShipment = memo(({
                   aria-label="Container type"
                   className="bg-white dark:bg-surface-700 border border-surface-200 dark:border-surface-700 rounded-lg px-2 py-1 text-[11px] font-bold text-surface-700 dark:text-surface-300 focus:outline-none focus:ring-1 focus:ring-accent-500/40"
                 >
-                  {Object.entries(CONTAINERS).map(([k, v]) => (
+                  {Object.entries(CONTAINERS).filter(([k]) => !basic || k === containerType || BASIC_CONTAINERS.includes(k)).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v.label} ({v.cbm} m³)
                     </option>
                   ))}
-                  <option value={CUSTOM_CONTAINER}>Custom container…</option>
-                  <option value={NO_CONTAINER}>LCL / no container</option>
+                  {(!basic || isCustom) && <option value={CUSTOM_CONTAINER}>Custom container…</option>}
+                  {(!basic || containerType === NO_CONTAINER) && <option value={NO_CONTAINER}>LCL / no container</option>}
                 </select>
               </div>
 
@@ -628,7 +655,11 @@ const ActiveShipment = memo(({
                 <span className="text-xs font-bold text-accent-700 dark:text-accent-300">3D loading view</span>
                 <span className={`text-[11px] font-semibold text-right ${realFit && realFit.count > (containerPlan?.count || 0) && containerPlan?.applicable ? 'text-amber-700 dark:text-amber-400' : 'text-surface-600 dark:text-surface-300'}`}>
                   {realFit
-                    ? (realFit.left > 0 ? `${realFit.left.toLocaleString()} cartons don’t fit` : `Carton by carton: fits in ${realFit.count} × ${realFit.name}`) +
+                    ? (realFit.left > 0
+                        ? `${realFit.left.toLocaleString()} cartons don’t fit`
+                        : basic && needed
+                          ? `Plan for ${needed.count} × ${needed.name}`
+                          : `Carton by carton: fits in ${realFit.count} × ${realFit.name}`) +
                       (realFit.unsized > 0 ? `, ${realFit.unsized.toLocaleString()} without sizes` : '')
                     : 'See how it fits'}
                 </span>
@@ -637,7 +668,7 @@ const ActiveShipment = memo(({
               {/* Custom capacity — a rail wagon, a truck, a part-chartered hold.
                   Either field may be left blank; a blank one simply stops
                   constraining the plan rather than reporting a zero-capacity box. */}
-              {isCustom && (
+              {isCustom && !basic && (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <div className="col-span-2 sm:col-span-1">
                     <label
@@ -730,7 +761,7 @@ const ActiveShipment = memo(({
                       <UtilizationBar pct={payloadPct} />
                       <div className="flex justify-between mt-1.5">
                         <span className="text-[11px] font-mono font-bold text-surface-700 dark:text-surface-300">
-                          Payload: {totals.grossWeight.toFixed(0)} / {payloadCapKg.toLocaleString()} kg
+                          {basic ? 'Weight' : 'Payload'}: {totals.grossWeight.toFixed(0)} / {payloadCapKg.toLocaleString()} kg
                           {roadCapped && (
                             <span className="ml-1 text-amber-600 dark:text-amber-400 font-bold">
                               road
@@ -757,21 +788,21 @@ const ActiveShipment = memo(({
                       {containerPct > 100 && `Exceeds volume by ${overVolume.toFixed(2)} m³. `}
                       {payloadPct > 100 &&
                         `Exceeds ${roadCapped ? 'the road-legal payload' : 'max payload'} by ${(overWeight / 1000).toFixed(2)} t. `}
-                      {containerPlan.count > 1 &&
+                      {!basic && containerPlan.count > 1 &&
                         `Suggestion: ${containerPlan.count} × ${cont.label.replace(' (Usable)', '')} (limited by ${containerPlan.limitedBy}).`}
                     </div>
                   ) : containerPct > 0 && (
                     <div className="text-center text-[11px] font-bold text-surface-500 dark:text-surface-300 bg-white/60 dark:bg-surface-800/40 py-1.5 rounded border border-surface-200/60 dark:border-surface-700/40">
                       {(cont.cbm - totals.cbm).toFixed(2)} m³ remaining
                       {payloadCapKg > 0 && totals.grossWeight > 0 &&
-                        ` · ${((payloadCapKg - totals.grossWeight) / 1000).toFixed(2)} t payload margin`}
+                        ` · ${((payloadCapKg - totals.grossWeight) / 1000).toFixed(2)} t ${basic ? 'of weight to spare' : 'payload margin'}`}
                     </div>
                   )}
 
                   {/* When no country is chosen the ISO rating is all we have, and
                       saying it may be unreachable is more honest than implying it
                       is not. Once a country binds, the rules panel says so instead. */}
-                  {!cont.isCustom && !roadCapped && payloadPct > 80 && (
+                  {!basic && !cont.isCustom && !roadCapped && payloadPct > 80 && (
                     <p className="text-[9px] leading-snug text-surface-500 dark:text-surface-400 text-center">
                       {cont.maxPayloadKg.toLocaleString()} kg is the ISO payload rating.
                       Pick a destination above to check it against road-legal limits.
@@ -781,6 +812,9 @@ const ActiveShipment = memo(({
               )}
             </div>
 
+            {basic ? (
+              <BasicShipping freight={freight} realFit={realFit} freightMode={freightMode} setFreightMode={setFreightMode} />
+            ) : <>
             {/* Destination & carrier rules — placed between the container fill and
                 the chargeable weight because it governs both of them. */}
             <ShipmentRulesPanel
@@ -890,11 +924,13 @@ const ActiveShipment = memo(({
                 onOpenProfile={onOpenProfile}
               />
             </div>
+            </>}
           </div>
         )}
       </div>
 
       <LoadPlanModal
+        basic={basic}
         isOpen={loadOpen}
         onClose={() => setLoadOpen(false)}
         shipment={shipment}
@@ -921,6 +957,7 @@ const ActiveShipment = memo(({
 
       {activeRecord && (
         <ShareLinkModal
+          basic={basic}
           isOpen={shareOpen}
           onClose={() => setShareOpen(false)}
           shipment={shipment}

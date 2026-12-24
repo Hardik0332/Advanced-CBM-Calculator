@@ -37,6 +37,12 @@
 
 ## ✨ Features
 
+### 🎚️ Basic and Advanced
+- **Basic** is the simple calculator, and where everyone starts: goods, cartons, container fill, a simple 3D view, sea/air/courier weight, one PDF and a share link
+- **Advanced** adds everything else below: trade documents, labels, email, costs, pallets and carrier rules
+- Switch at the top at any time. Both show the same shipment, and nothing is changed or deleted
+- When a setting made in Advanced affects a number, Basic says so
+
 ### 🧮 Custom CBM Entry
 - Calculate CBM from L × W × H with instant unit conversion — **mm, cm, inches, feet, meters**
 - Single-tier and multi-tier pack configurations

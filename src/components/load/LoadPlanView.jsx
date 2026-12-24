@@ -6,11 +6,13 @@
  *
  * Shown in `LoadPlanModal`, and with `readOnly` on the page a shared link opens: there the
  * reader sees what the sender set, and nothing that looks like it could be changed.
+ * `basic` leaves out pallets, custom sizes, the loading steps and the balance figures.
  */
 import { useMemo, useRef, useState } from 'react';
 import LoadCanvas from './LoadCanvas';
 import { WarningIcon } from '../icons/Icons';
 import { CONTAINERS, CUSTOM_CONTAINER } from '../../utils/calculations';
+import { BASIC_CONTAINERS } from '../../utils/basicMode';
 import { PALLETS, buildLoadPlan, containerContents } from '../../utils/loadPlan';
 import { downloadBlob, exportFileName } from '../../utils/export/files';
 
@@ -87,7 +89,7 @@ const Verdict = ({ plan, estimate, label }) => {
 const LoadPlanView = ({
   shipment, container, containerType, setContainerType, customContainer,
   updateCustomContainer, payloadKg, estimate, loading, updateLoading, setItemLoading, poNumber,
-  readOnly = false, budgetMs,
+  readOnly = false, basic = false, budgetMs,
 }) => {
   const sceneRef = useRef(null);
   const [index, setIndex] = useState(0);
@@ -182,7 +184,7 @@ const LoadPlanView = ({
                   <button key={key} type="button" onClick={() => sceneRef.current?.view(key)} className={chip}>{text}</button>
                 ))}
               </div>
-              <button type="button" onClick={savePicture} className={`${chip} absolute top-2 right-2`}>Save picture</button>
+              {!basic && <button type="button" onClick={savePicture} className={`${chip} absolute top-2 right-2`}>Save picture</button>}
             </>
           ) : (
             <p className="h-full flex items-center justify-center p-6 text-center text-sm text-surface-500 dark:text-surface-300">
@@ -193,7 +195,7 @@ const LoadPlanView = ({
 
         {current && (
           <>
-            <div>
+            {!basic && <div>
               <label htmlFor="load-step" className="flex justify-between gap-3 text-xs text-surface-600 dark:text-surface-300">
                 <span className="font-bold flex-shrink-0">
                   {step === 0 ? 'Empty' : `Step ${step} of ${steps}`}
@@ -209,15 +211,15 @@ const LoadPlanView = ({
                 onChange={(e) => setStepChoice(Number(e.target.value))}
                 className="w-full accent-accent-600"
               />
-            </div>
+            </div>}
 
-            <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+            <dl className={`grid grid-cols-2 ${basic ? '' : 'sm:grid-cols-4'} gap-2 text-center`}>
               {[
                 ['Filled', `${Math.round(current.fillPct)}%`],
                 ['Weight', current.weight > 0 ? `${n(current.weight)} kg${payloadKg > 0 ? ` (${Math.round((current.weight / payloadKg) * 100)}%)` : ''}` : 'Not entered'],
-                ['Free at doors', metres(current.freeLength)],
-                ['Weight balance', current.backShare === null ? 'No weights' : `${Math.round(current.backShare * 100)} back / ${Math.round((1 - current.backShare) * 100)} doors`],
-              ].map(([term, value]) => (
+                !basic && ['Free at doors', metres(current.freeLength)],
+                !basic && ['Weight balance', current.backShare === null ? 'No weights' : `${Math.round(current.backShare * 100)} back / ${Math.round((1 - current.backShare) * 100)} doors`],
+              ].filter(Boolean).map(([term, value]) => (
                 <div key={term} className="p-2 rounded-lg bg-surface-50 dark:bg-surface-800/60 border border-surface-200 dark:border-surface-700">
                   <dt className="text-[11px] text-surface-500 dark:text-surface-300">{term}</dt>
                   <dd className="text-sm font-bold text-surface-800 dark:text-surface-50">{value}</dd>
@@ -251,13 +253,13 @@ const LoadPlanView = ({
           <label htmlFor="load-container" className={labelClass}>Container</label>
           <select id="load-container" value={containerType} onChange={(e) => setContainerType(e.target.value)} className={fieldClass}>
             {!CONTAINERS[containerType] && !custom && <option value={containerType}>Choose…</option>}
-            {Object.entries(CONTAINERS).map(([key, c]) => (
+            {Object.entries(CONTAINERS).filter(([key]) => !basic || key === containerType || BASIC_CONTAINERS.includes(key)).map(([key, c]) => (
               <option key={key} value={key}>{c.label.replace(' (Usable)', '')}</option>
             ))}
-            <option value={CUSTOM_CONTAINER}>Custom container or truck…</option>
+            {(!basic || custom) && <option value={CUSTOM_CONTAINER}>Custom container or truck…</option>}
           </select>
         </div>
-        {custom && (
+        {custom && !basic && (
           <div className="grid grid-cols-3 gap-2">
             {[['lengthCm', 'Length, cm'], ['widthCm', 'Width, cm'], ['heightCm', 'Height, cm']].map(([field, text]) => (
               <NumberField key={field} id={`load-${field}`} label={text} value={customContainer?.[field]} onChange={(v) => updateCustomContainer(field, v)} />
@@ -265,7 +267,10 @@ const LoadPlanView = ({
           </div>
         )}
 
-        <div>
+        {basic && loading.pallet && (
+          <p className="text-xs text-surface-600 dark:text-surface-300">Loaded on pallets, as set in Advanced.</p>
+        )}
+        {!basic && <div>
           <label htmlFor="load-pallet" className={labelClass}>Load as</label>
           <select id="load-pallet" value={loading.pallet} onChange={(e) => updateLoading('pallet', e.target.value)} className={fieldClass}>
             <option value="">Loose cartons</option>
@@ -273,8 +278,8 @@ const LoadPlanView = ({
               <option key={key} value={key}>Pallets: {p.label}</option>
             ))}
           </select>
-        </div>
-        {loading.pallet && (
+        </div>}
+        {!basic && loading.pallet && (
           <div className="space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <NumberField id="load-pallet-height" label="Max height, cm" value={loading.palletHeightCm} onChange={(v) => updateLoading('palletHeightCm', v)} />

@@ -21,7 +21,7 @@ const EMPTY_FORM = {
   presetCBM: '',
 };
 
-const ManualAddModal = memo(({ isOpen, onClose, onSave, editingProduct }) => {
+const ManualAddModal = memo(({ basic = false, isOpen, onClose, onSave, editingProduct }) => {
   const [f, setF] = useState(EMPTY_FORM);
   // 'dims' | 'cbm' — which entry mode is active
   const [entryMode, setEntryMode] = useState('dims');
@@ -183,7 +183,7 @@ const ManualAddModal = memo(({ isOpen, onClose, onSave, editingProduct }) => {
       ) : (
         <FormInput
           id="manual-cbm"
-          label="CBM per Shipper"
+          label={basic ? 'CBM per carton' : 'CBM per Shipper'}
           value={f.presetCBM}
           onChange={(v) => up('presetCBM', v)}
           step="any"
@@ -191,24 +191,26 @@ const ManualAddModal = memo(({ isOpen, onClose, onSave, editingProduct }) => {
         />
       )}
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className={`grid gap-2 ${basic ? 'grid-cols-2' : 'grid-cols-3'}`}>
         <FormInput
           id="manual-pack"
-          label="Pack Size"
+          label={basic ? 'Pieces / carton' : 'Pack Size'}
           value={f.packSize}
           onChange={(v) => up('packSize', v)}
           suffix="pcs"
         />
-        <FormInput
-          id="manual-nw"
-          label="Net Wt/Shipper"
-          value={f.netWeight}
-          onChange={(v) => up('netWeight', v)}
-          suffix="kg"
-        />
+        {!basic && (
+          <FormInput
+            id="manual-nw"
+            label="Net Wt/Shipper"
+            value={f.netWeight}
+            onChange={(v) => up('netWeight', v)}
+            suffix="kg"
+          />
+        )}
         <FormInput
           id="manual-gw"
-          label="Gross Wt/Shipper"
+          label={basic ? 'Carton weight' : 'Gross Wt/Shipper'}
           value={f.grossWeight}
           onChange={(v) => up('grossWeight', v)}
           suffix="kg"

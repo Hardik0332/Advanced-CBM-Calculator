@@ -72,6 +72,8 @@ const renderOne = async ({ jsPDF, autoTable, spec, ctx }) => {
  * @param {object} [opts.documents] - `{ key: boolean }`; defaults to `PDF_DOCUMENTS`.
  * @param {boolean} [opts.combined=true] - One file containing every selected
  *   document, versus one file each.
+ * @param {{needed: string}} [opts.simple] - Basic's version of the summary: every product
+ *   and the containers to plan for, without the freight derivation.
  * @param {'download'|'blob'} [opts.output='download'] - `'blob'` returns the bytes
  *   instead of saving them, which is what the email layer needs in order to attach
  *   a document rather than drop it in the Downloads folder.
@@ -80,7 +82,7 @@ const renderOne = async ({ jsPDF, autoTable, spec, ctx }) => {
  */
 export const exportPDF = async (rawCtx, opts = {}) => {
   // The directory is never printed here, so it is not worth copying.
-  const ctx = pdfSafeContext({ ...rawCtx, products: [] });
+  const ctx = pdfSafeContext({ ...rawCtx, products: [], simple: opts.simple || null });
   /* One import for the whole PDF layer. Vite splits this into its own chunk, so
      the app's first paint never pays for it. */
   const [{ jsPDF }, autoTableModule] = await Promise.all([

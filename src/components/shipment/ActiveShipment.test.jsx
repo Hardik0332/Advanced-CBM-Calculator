@@ -99,6 +99,30 @@ const render = (freightArgs = {}, props = {}) => {
   );
 };
 
+describe('Basic', () => {
+  const saved = newShipment({ items: [item] });
+  const props = { basic: true, shipments: [saved], activeShipmentId: saved.id };
+
+  it('leaves out the office tools and keeps the essentials', () => {
+    const html = render({}, props);
+    for (const gone of ['export-btn', 'labels-btn', 'po-number', 'trade-item-0', 'dup-item-0', 'cost-compare-btn', 'Shipment Rules', 'Net Wt', '45&#x27;', 'Custom container', 'hidden-settings'])
+      expect(html, gone).not.toContain(gone);
+    for (const kept of ['quick-pdf-btn', 'share-link-btn', 'load-plan-btn', 'edit-item-0', 'remove-item-0', 'ship-by-air', '1 × 40&#x27;HC'])
+      expect(html, kept).toContain(kept);
+  });
+
+  it('keeps the numbers of a setting made in Advanced, and says it is there', () => {
+    const html = render({ country: 'US' }, props);
+    expect(html).toContain('hidden-settings');
+    expect(html).toContain('road limits for');
+    expect(html).not.toContain('26,500 kg');
+  });
+
+  it('still shows a container it would not offer', () => {
+    expect(render({ container: '45hc' }, { ...props, containerType: '45hc' })).toContain('45&#x27;');
+  });
+});
+
 describe('ActiveShipment renders the shipment panel', () => {
   it('with default rules, showing the ISO payload', () => {
     const html = render();

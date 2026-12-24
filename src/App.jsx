@@ -8,6 +8,7 @@ import { useState, useCallback } from 'react';
 import { useTheme } from './hooks/useTheme';
 import { useShipment } from './hooks/useShipment';
 import { useCompanyProfile } from './hooks/useCompanyProfile';
+import { useAppMode } from './hooks/useAppMode';
 import Header from './components/layout/Header';
 import CustomCBMForm from './components/calculator/CustomCBMForm';
 import ActiveShipment from './components/shipment/ActiveShipment';
@@ -18,6 +19,7 @@ import ProductSummaryModal from './components/modals/ProductSummaryModal';
 import CompanyProfileModal from './components/modals/CompanyProfileModal';
 import ShortcutsModal from './components/modals/ShortcutsModal';
 import BackupModal from './components/modals/BackupModal';
+import ModeIntro from './components/layout/ModeIntro';
 import NoticeToast from './components/ui/NoticeToast';
 import AppUpdate from './components/ui/AppUpdate';
 import { useShortcut } from './hooks/useKeyboardShortcuts';
@@ -46,11 +48,14 @@ function App() {
 
     // Notices / undo
     notice,
+    showNotice,
     dismissNotice,
 
     // Form
     form,
     updateForm,
+    setFormCartons,
+    setFormPack,
     unitSwitch,
     convertFormUnits,
     dismissUnitSwitch,
@@ -140,6 +145,22 @@ function App() {
     clearLogo,
   } = useCompanyProfile(reportStorageError);
 
+  const { appMode, basic, setAppMode, showIntro } = useAppMode(
+    products.length > 0 || shipments.some((s) => s.items.length > 0)
+  );
+  const changeAppMode = useCallback(
+    (next) => {
+      // Advanced works in pieces: hand over the count, not the carton entry behind it.
+      updateForm('totalPcs', form.totalPcs);
+      setAppMode(next);
+    },
+    [setAppMode, updateForm, form.totalPcs]
+  );
+  const openAdvanced = useCallback(() => {
+    changeAppMode('advanced');
+    window.scrollTo({ top: 0 });
+  }, [changeAppMode]);
+
   // Stable callbacks to prevent re-renders of memoized modal children
   const handleCloseImport   = useCallback(() => setImportOpen(false), [setImportOpen]);
   const handleCloseSummary  = useCallback(() => setSummaryData(null), []);
@@ -147,7 +168,9 @@ function App() {
   const handleCloseProfile  = useCallback(() => setProfileOpen(false), []);
 
   useShortcut(['mod+i'], () => setImportOpen(true));
-  useShortcut(['?'], () => setShortcutsOpen(true));
+  useShortcut(['?'], () => {
+    if (!basic) setShortcutsOpen(true);
+  });
   // The search box is only there once the directory has products.
   useShortcut(['/', 'mod+k'], () => document.getElementById('product-search')?.focus());
 
@@ -161,12 +184,19 @@ function App() {
         {/* ── HEADER ── */}
         <Header mode={mode} setTheme={setTheme} onOpenProfile={handleOpenProfile}
           onOpenShortcuts={() => setShortcutsOpen(true)}
-          onOpenBackup={() => setBackupOpen(true)} />
+          onOpenBackup={() => setBackupOpen(true)}
+          appMode={appMode} setAppMode={changeAppMode} />
+
+        {showIntro && <ModeIntro setAppMode={changeAppMode} />}
 
         {/* ── MAIN GRID ── */}
         <main className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
           {/* Left: Custom CBM Form */}
           <CustomCBMForm
+            key={appMode} // Multi-Tier's half-typed numbers do not carry over
+            basic={basic}
+            setFormCartons={setFormCartons}
+            setFormPack={setFormPack}
             form={form}
             updateForm={updateForm}
             unitSwitch={unitSwitch}
@@ -186,6 +216,9 @@ function App() {
 
           {/* Middle: Active Shipment */}
           <ActiveShipment
+            basic={basic}
+            onOpenAdvanced={openAdvanced}
+            onNotice={showNotice}
             shipments={shipments}
             activeShipmentId={activeShipmentId}
             shipmentActions={shipmentActions}
@@ -239,6 +272,7 @@ function App() {
 
           {/* Right: Product Directory */}
           <ProductDirectory
+            basic={basic}
             products={products}
             filteredProducts={filteredProducts}
             productSearch={productSearch}
@@ -275,6 +309,7 @@ function App() {
         existingProducts={products}
       />
       <ManualAddModal
+        basic={basic}
         isOpen={manualAddOpen}
         onClose={handleCloseManualModal}
         onSave={handleSaveProduct}

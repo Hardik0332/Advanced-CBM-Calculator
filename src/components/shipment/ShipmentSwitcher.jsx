@@ -53,7 +53,7 @@ const RenameInput = ({ name, onDone }) => {
   );
 };
 
-const ShipmentRow = ({ shipment, isActive, actions, onSelect, keepFocus }) => {
+const ShipmentRow = ({ shipment, isActive, actions, onSelect, keepFocus, basic }) => {
   const [renaming, setRenaming] = useState(false);
   const { id, name, items, meta, updatedAt } = shipment;
 
@@ -91,7 +91,7 @@ const ShipmentRow = ({ shipment, isActive, actions, onSelect, keepFocus }) => {
           </span>
           <span className="block text-[11px] text-surface-500 dark:text-surface-300 truncate">
             {summary(items, computeTotals(items).cbm)}
-            {meta.poNumber ? ` · ${meta.poNumber}` : ''}
+            {!basic && meta.poNumber ? ` · ${meta.poNumber}` : ''}
             {` · ${new Date(updatedAt).toLocaleDateString()}`}
           </span>
         </button>
@@ -99,9 +99,11 @@ const ShipmentRow = ({ shipment, isActive, actions, onSelect, keepFocus }) => {
       <button type="button" className={iconButton} title="Rename" aria-label={`Rename ${name}`} onClick={() => setRenaming(true)}>
         <EditIcon />
       </button>
-      <button type="button" className={iconButton} title="Duplicate" aria-label={`Duplicate ${name}`} onClick={() => actions.duplicate(id)}>
-        <CopyIcon />
-      </button>
+      {!basic && (
+        <button type="button" className={iconButton} title="Duplicate" aria-label={`Duplicate ${name}`} onClick={() => actions.duplicate(id)}>
+          <CopyIcon />
+        </button>
+      )}
       <button type="button" className={`${iconButton} hover:text-rose-500`} title="Delete" aria-label={`Delete ${name}`} onClick={() => { actions.remove(id); keepFocus(); }}>
         <TrashIcon />
       </button>
@@ -109,7 +111,7 @@ const ShipmentRow = ({ shipment, isActive, actions, onSelect, keepFocus }) => {
   );
 };
 
-const ShipmentSwitcher = ({ shipments, activeId, totalCbm, actions }) => {
+const ShipmentSwitcher = ({ shipments, activeId, totalCbm, actions, basic = false }) => {
   const [open, setOpen] = useState(false);
   /* Renaming and deleting remove the element that had focus. Left to fall to the page,
      Escape and Tab would stop working in the dialog. */
@@ -163,6 +165,7 @@ const ShipmentSwitcher = ({ shipments, activeId, totalCbm, actions }) => {
               shipment={s}
               isActive={s.id === active.id}
               actions={actions}
+              basic={basic}
               keepFocus={() => listRef.current?.focus({ preventScroll: true })}
               onSelect={(id) => {
                 actions.select(id);

@@ -198,6 +198,16 @@ describe('PDF suite renders for real', () => {
     expect(result.files[0]).toContain('shipment-summary');
   });
 
+  it('produces the plain summary Basic downloads, with every product and long lists too', async () => {
+    const { exportPDF } = await import('./export/pdf');
+    const documents = { packingList: false, shipmentSummary: true, commercialInvoice: false };
+    const one = await exportPDF(ctx(), { documents, simple: { needed: "1 × 20'" } });
+    expect(one.pages).toBe(1);
+    const long = ctx();
+    long.records = Array.from({ length: 120 }, () => long.records[0]);
+    expect((await exportPDF(long, { documents, simple: { needed: '' } })).pages).toBeGreaterThan(2);
+  });
+
   it('produces a commercial invoice when lines are priced', async () => {
     const result = await (await import('./export/pdf')).exportPDF(ctx(), {
       documents: { packingList: false, shipmentSummary: false, commercialInvoice: true },

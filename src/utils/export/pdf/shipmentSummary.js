@@ -9,14 +9,31 @@
  * the user cannot reproduce in their head — per-piece volume, a carrier divisor, a
  * round-up, and possibly a road-law payload cap — so it owes them the arithmetic in
  * a form they can hand to a customer.
+ *
+ * Basic prints a plainer version (`ctx.simple`): totals, the containers to plan for and
+ * every product.
  */
+import { basicModeOf } from '../../basicMode';
 import { COLORS, PAGE, TYPE, LEAD, tableTheme } from './theme';
 import { Cursor, letterhead, utilizationBar, pageFooters, fmtCell } from './layout';
 
 /** Big-number cards across the top: the five figures people actually ask for. */
+const SHIPPING_BY = { sea: 'Sea', air: 'Air', courier: 'Courier' };
+
+const simpleCards = (ctx) => [
+  ['Total CBM', ctx.cbmLabel, 'm³'],
+  ['Weight', fmtCell(ctx.totals?.grossWeight ?? 0, { z: '#,##0.00' }), 'kg'],
+  ['Cartons', fmtCell(ctx.totals?.shippers ?? 0, { z: '#,##0' }), ''],
+  ['Pieces', fmtCell(ctx.totals?.totalPcs ?? 0, { z: '#,##0' }), ''],
+  ['Shipping by', SHIPPING_BY[basicModeOf(ctx.freight?.mode)] ?? '—', ''],
+  ctx.freight?.mode === 'ocean_fcl'
+    ? ['Containers', ctx.simple.needed || '—', '']
+    : ['Charged for', ctx.billed?.display ?? '—', ''],
+];
+
 const totalsCards = (cur, ctx) => {
   const { doc } = cur;
-  const cards = [
+  const cards = ctx.simple ? simpleCards(ctx) : [
     ['Total CBM', ctx.cbmLabel, 'm³'],
     ['Net Weight', fmtCell(ctx.totals?.netWeight ?? 0, { z: '#,##0.00' }), 'kg'],
     ['Gross Weight', fmtCell(ctx.totals?.grossWeight ?? 0, { z: '#,##0.00' }), 'kg'],
@@ -143,6 +160,30 @@ const containerPlan = (cur, ctx) => {
   }
 };
 
+/** Every product, for a reader who has only this page. */
+const productTable = (cur, ctx, autoTable) => {
+  const n = (v, z) => fmtCell(v, { z });
+  const t = ctx.totals || {};
+  cur.section('Products');
+  autoTable(cur.doc, {
+    ...tableTheme(),
+    startY: cur.y,
+    head: [['#', 'Product', 'Carton size', 'Cartons', 'Pieces', 'CBM', 'Weight kg']],
+    body: ctx.records.map((r) => [
+      r.idx, r.name, r.dimsLabel ?? '—', n(r.quantity, '#,##0'), n(r.totalPcs, '#,##0'), n(r.cbmTotal, '0.000'), n(r.grossTotal, '#,##0.00'),
+    ]),
+    foot: [['', 'Total', '', n(t.shippers ?? 0, '#,##0'), n(t.totalPcs ?? 0, '#,##0'), n(ctx.totalsRecord.cbmTotal, '0.000'), n(t.grossWeight ?? 0, '#,##0.00')]],
+    showFoot: 'lastPage',
+    footStyles: { fillColor: COLORS.zebra, textColor: COLORS.ink, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 9, halign: 'center' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' }, 6: { halign: 'right' } },
+    didParseCell: ({ section, column, cell }) => {
+      if (section !== 'body' && column.index > 2) cell.styles.halign = 'right';
+    },
+    margin: { left: PAGE.marginX, right: PAGE.marginX, bottom: PAGE.marginBottom + PAGE.footerHeight },
+  });
+  cur.y = (cur.doc.lastAutoTable?.finalY ?? cur.y) + 3;
+};
+
 /**
  * Render the shipment summary.
  *
@@ -163,14 +204,25 @@ export const renderShipmentSummary = (doc, ctx, { autoTable, firstPage = 1 }) =>
       refs: [
         ['PO / Ref', meta.poNumber],
         ['Date', meta.invoiceDate || new Date().toLocaleDateString()],
-        ['Mode', ctx.freight?.modeLabel],
-      ],
+        !ctx.simple && ['Mode', ctx.freight?.modeLabel],
+      ].filter(Boolean),
+    });
+
+  const footer = () =>
+    pageFooters(doc, {
+      firstPage,
+      left: `Shipment Summary${meta.poNumber ? ` · ${meta.poNumber}` : ''} · generated ${new Date().toLocaleString()}`,
     });
 
   const cur = new Cursor(doc, { onNewPage: drawHead });
   drawHead(cur);
 
   totalsCards(cur, ctx);
+
+  if (ctx.simple) {
+    productTable(cur, ctx, autoTable);
+    return { pages: footer() };
+  }
 
   /* ── Shipment details, when the user has filled any in ── */
   if (ctx.tradePairs.length) {
@@ -257,10 +309,5 @@ export const renderShipmentSummary = (doc, ctx, { autoTable, firstPage = 1 }) =>
     cur.text(meta.notes, { size: TYPE.small, color: COLORS.body });
   }
 
-  return {
-    pages: pageFooters(doc, {
-      firstPage,
-      left: `Shipment Summary${meta.poNumber ? ` · ${meta.poNumber}` : ''} · generated ${new Date().toLocaleString()}`,
-    }),
-  };
+  return { pages: footer() };
 };

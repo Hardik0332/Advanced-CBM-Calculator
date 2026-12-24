@@ -12,6 +12,7 @@ import {
   convertDim,
   EMPTY_CUSTOM_CONTAINER,
 } from '../utils/calculations';
+import { withCartons, withPack } from '../utils/entryForm';
 import { EMPTY_TRADE_META, genItemId, metaToRaw } from '../utils/shipmentStore';
 import { computeFreight } from '../utils/freight';
 import { mergeProducts } from '../utils/deduplication';
@@ -60,6 +61,7 @@ const EMPTY_FORM = {
   grossWeight: '',
   name: '',
   totalPcs: '',
+  cartons: '',    // only when typed as a carton count, see utils/entryForm.js
   presetCBM: '',  // for products with pre-calculated CBM (no L/W/H dims)
   packingString: '',
 };
@@ -345,10 +347,16 @@ export function useShipment() {
         else setUnitSwitch(null);
         return { ...p, [field]: value };
       });
+    } else if (field === 'totalPcs') {
+      setForm((p) => ({ ...p, totalPcs: value, cartons: '' })); // pieces typed directly win
     } else {
       setForm((p) => ({ ...p, [field]: value }));
     }
   }, []);
+
+  /* Basic counts in cartons; the pieces follow. */
+  const setFormCartons = useCallback((v) => setForm((p) => withCartons(p, v)), []);
+  const setFormPack = useCallback((v) => setForm((p) => withPack(p, v)), []);
 
   /** One-click conversion of the entered L/W/H from the previous unit. */
   const convertFormUnits = useCallback(() => {
@@ -450,6 +458,7 @@ export function useShipment() {
               ? savedProduct.cbmPerShipper || 0
               : 0,
           packingString: savedProduct.packingString || '',
+          ...(prev.cartons !== '' ? withCartons({ packSize: savedProduct.packSize }, prev.cartons) : { cartons: '' }),
         }));
       }
       setEditingProduct(null);
@@ -520,6 +529,8 @@ export function useShipment() {
             ? product.cbmPerShipper || 0
             : 0,
         packingString: product.packingString || '',
+        // Cartons already typed stay as cartons, whatever this product packs in each.
+        ...(prev.cartons !== '' ? withCartons({ packSize: product.packSize }, prev.cartons) : { cartons: '' }),
       }));
     }
     setUnitSwitch(null);
@@ -684,6 +695,7 @@ export function useShipment() {
           ? item.cbmPerShipper || 0
           : 0,
       packingString: item.packingString || '',
+      cartons: '',
     });
     setEditingItemId(item.id);
     setFormLoads((n) => n + 1);
@@ -843,11 +855,14 @@ export function useShipment() {
 
     // Notices / undo
     notice,
+    showNotice,
     dismissNotice,
 
     // Form
     form,
     updateForm,
+    setFormCartons,
+    setFormPack,
     unitSwitch,
     convertFormUnits,
     dismissUnitSwitch,

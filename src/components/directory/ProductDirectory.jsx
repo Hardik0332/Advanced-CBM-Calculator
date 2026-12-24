@@ -7,6 +7,7 @@ import { fmtCBM } from '../../utils/calculations';
 import { productCBM } from '../../utils/shipmentItems';
 
 const ProductDirectory = memo(({
+  basic = false,
   products,
   filteredProducts,
   productSearch,
@@ -212,10 +213,10 @@ const ProductDirectory = memo(({
                             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
                               {[
                                 ['Pack', `${product.packSize} pcs`],
-                                ['Net Wt', `${Number(product.netWeightPerUnit).toFixed(2)} kg`],
-                                ['Gross', `${Number(product.grossWeightPerShipper).toFixed(2)} kg`],
+                                !basic && ['Net Wt', `${Number(product.netWeightPerUnit).toFixed(2)} kg`],
+                                [basic ? 'Weight' : 'Gross', `${Number(product.grossWeightPerShipper).toFixed(2)} kg`],
                                 ['Unit', product.unit.toUpperCase()],
-                              ].map(([k, v]) => (
+                              ].filter(Boolean).map(([k, v]) => (
                                 <div key={k} className="flex justify-between gap-1">
                                   <span className="text-surface-500 dark:text-surface-300 flex-shrink-0">
                                     {k}

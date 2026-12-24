@@ -14,7 +14,7 @@ const labelClass = 'block text-xs font-bold text-surface-600 dark:text-surface-3
 const buttonClass =
   'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border border-surface-200 dark:border-surface-700 text-surface-700 dark:text-surface-200 bg-white dark:bg-surface-800 hover:bg-surface-100 dark:hover:bg-surface-700';
 
-const ShareLinkForm = ({ onClose, shipment, meta, name, company, currency }) => {
+const ShareLinkForm = ({ basic = false, onClose, shipment, meta, name, company, currency }) => {
   const [title, setTitle] = useState(name);
   const [from, setFrom] = useState(company?.name || '');
   const [prices, setPrices] = useState(false); // never on without being asked for
@@ -67,7 +67,7 @@ const ShareLinkForm = ({ onClose, shipment, meta, name, company, currency }) => 
           </div>
         </div>
 
-        {hasPrices && (
+        {!basic && hasPrices && (
           <label htmlFor="share-prices" className="flex items-center gap-2 text-sm text-surface-700 dark:text-surface-200 cursor-pointer">
             <input id="share-prices" type="checkbox" checked={prices} onChange={(e) => setPrices(e.target.checked)} className="w-4 h-4 accent-accent-600" />
             Include unit prices

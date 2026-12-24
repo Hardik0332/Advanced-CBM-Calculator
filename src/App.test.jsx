@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import App from './App';
 
@@ -44,6 +44,9 @@ beforeAll(() => {
 });
 
 describe('App renders', () => {
+  // These look for the full app; what Basic shows has its own test below.
+  beforeEach(() => localStorage.setItem('cbm-app-mode', 'advanced'));
+
   it('renders the dashboard without throwing', () => {
     const html = renderToStaticMarkup(<App />);
     expect(html).toContain('CBM Calculator');
@@ -103,5 +106,28 @@ describe('App renders', () => {
     expect(html).toContain('shipment-details-toggle');
     // And the per-item trade-field toggle, with its "has data" dot.
     expect(html).toContain('trade-item-0');
+  });
+});
+
+describe('Basic', () => {
+  beforeEach(() => localStorage.clear());
+
+  const withGoods = () => localStorage.setItem('cbm-shipment', JSON.stringify({ v: 1, data: [{
+    id: 'i1', name: 'Bracket', unit: 'cm', length: 50, width: 40, height: 30, packSize: 10, quantity: 12, totalPcs: 118, cbmPerShipper: 0.06, grossWeightPerShipper: 6,
+  }] }));
+
+  it('is where a new visitor starts, with the toggle and only the simple entry form', () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toMatch(/id="mode-basic"[^>]*aria-pressed="true"/);
+    expect(html).toContain('carton-count');
+    for (const gone of ['pack-mode-single', 'net-weight', 'total-pcs', 'company-profile-btn', 'backup-btn', 'mode-intro'])
+      expect(html, gone).not.toContain(gone);
+  });
+
+  it('tells someone with saved goods where the rest went, until they choose', () => {
+    withGoods();
+    expect(renderToStaticMarkup(<App />)).toContain('mode-intro');
+    localStorage.setItem('cbm-app-mode', 'basic');
+    expect(renderToStaticMarkup(<App />)).not.toContain('mode-intro');
   });
 });
